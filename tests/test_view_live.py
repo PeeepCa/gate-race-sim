@@ -100,6 +100,9 @@ def test_controls(web):
     assert post(httpd, "/control/start", '{"track": "easy"}', key) == 200
     for path in "/control/restart", "/control/menu", "/exit":
         assert post(httpd, path, key=key) == 200
+    deadline = time.perf_counter() + 5
+    while len(asked) < 4 and time.perf_counter() < deadline:  # the answer goes out before the button counts
+        time.sleep(0.01)
     assert asked == [("start", "easy"), ("restart", None), ("menu", None), ("exit", None)]
 
 
