@@ -10,8 +10,14 @@
 - A task is done only when its verify command passes. Then tick it in docs/TASKS.md.
 - To work through the task list, follow docs/PROGRAM.md. It starts the agents in .claude/agents/; this file asks you to use them.
 
+## Commands
+- Run: `uv run gate-race --track easy`
+- Test: `uv run --extra dev pytest -q`
+
 ## Project Constraints
-- Bash and git only; no other dependencies.
+- Python 3.10+, managed with `uv`; Linux, macOS, Windows.
+- No competition names, assets or tracks; no pilot, detector or model.
+- NED world, forward-right-down body, m, rad, s.
 - Git 2.5+ (worktrees).
 - Task IDs are `T<n>`; branches are `task/T<n>`; worktrees live in `../wt/`.
 - Task lines read `- [ ] T<n>: <task> | files: <paths> | verify: `<cmd>` -> <expected>`; `wt-done.sh` finds them by `T<n>:`.
@@ -19,4 +25,3 @@
 - Tasks whose `files:` lists overlap never run in parallel.
 - docs/TASKS.md is edited only on main.
 - Implementers never edit verify commands or their tests unless the task says so.
-- Project-specific constraints are added per project, never in the template.
