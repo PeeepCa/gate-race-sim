@@ -31,7 +31,7 @@ def test_finishes_practice_track(tmp_path):
     try:
         subprocess.run(
             [sys.executable, "-c", "from gate_race.cli import main; main()",
-             "--track", str(ROOT / "examples" / "practice.json"), "--seeds", "10",
+             "--no-view", "--track", str(ROOT / "examples" / "practice.json"), "--seeds", "10",
              "--team", "test", "--out", str(out), *ports],
             check=True, timeout=400,
         )

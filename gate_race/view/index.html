@@ -31,6 +31,10 @@ p { margin: 4px 0 8px; }
 #done, #ended { position: fixed; top: 32%; left: 0; right: 0; padding: 0 16px; text-align: center; color: #fff;
   font-size: clamp(30px, 8vw, 60px); font-weight: 800; line-height: 1.1; text-shadow: 0 2px 14px #10262e; pointer-events: none; }
 #ended { color: var(--ink); text-shadow: none; font-size: 24px; }
+#quit { background: #e7eef0; }
+#done.live { top: 17%; white-space: pre-line; overflow-wrap: anywhere; font-size: clamp(20px, 4vw, 32px); }
+#round { margin-left: auto; font-size: 14px; text-align: right; }
+#list button[aria-pressed=true] { background: var(--ink); color: #fff; }
 [hidden] { display: none !important; }
 </style>
 </head>
@@ -40,6 +44,7 @@ p { margin: 4px 0 8px; }
   <div><b id="t">0.00</b><span>seconds</span></div>
   <div><b id="g">0/0</b><span>gates</span></div>
   <div><b id="v">0.0</b><span>m/s</span></div>
+  <div id="round"></div>
 </div>
 <div id="done" hidden></div>
 <div id="bar" hidden>
@@ -53,7 +58,7 @@ p { margin: 4px 0 8px; }
     <h1 id="title">Gate race</h1>
     <p id="note">Loading...</p>
     <div id="list"></div>
-    <div id="foot"><span>Keys: 1 to 9 and 0 choose a race, Q ends the program.</span><button id="quit">Exit</button></div>
+    <div id="foot"><span id="keys">Keys: 1 to 9 and 0 choose a race, Q ends the program.</span><button id="quit">Exit</button><button id="start" class="main" hidden>Start</button></div>
   </div>
 </div>
 <div id="ended" hidden>The program has ended. You can close this page.</div>
@@ -167,7 +172,13 @@ function build(course, path, seed) {
     world.add(gate);
     return bars;
   });
-  plant([...path, ...course.map(([n, e, d]) => point(n, e, d))], path.length, seed);
+  // The straight lines from the start through the gates, a point every metre.
+  const line = [], corners = [path[0], ...course.map(([n, e, d]) => point(n, e, d))];
+  corners.slice(1).forEach((to, i) => {
+    const steps = Math.ceil(corners[i].distanceTo(to));
+    for (let j = 0; j <= steps; j++) line.push(new T.Vector3().lerpVectors(corners[i], to, j / steps));
+  });
+  plant([...path, ...line], path.length, seed);
   trail = new T.Line(new T.BufferGeometry().setFromPoints(path),
                      new T.LineBasicMaterial({color: '#e8432e', transparent: true, opacity: .85}));
   trail.frustumCulled = false;
@@ -273,6 +284,8 @@ $('c').onwheel = e => orbit[2] = Math.min(60, Math.max(1, orbit[2] * (1 + e.delt
 // ---- Playing a stored result: the data comes from the server. ----
 
 const KEY = '__KEY__';
+const LIVE = __LIVE__;  // a running race, not a stored one
+let events;
 const ENDS = {'finished': 'Finished in', 'gate hit': 'Gate hit after', 'ground hit': 'Ground hit after',
               'time limit': 'Time limit after'};
 let result, race, time = 0, on = false, loading = false;
@@ -374,6 +387,7 @@ async function quit() {
     return;
   }
   renderer.setAnimationLoop(null);
+  events?.close();
   result = null;
   for (const id of ['c', 'menu', 'bar', 'hud', 'done']) $(id).hidden = true;
   $('ended').hidden = false;
@@ -383,6 +397,10 @@ async function quit() {
 function describe() {
   $('title').textContent = 'Track ' + result.track + ', team ' + result.team;
   $('note').textContent = 'Choose a race. It is flown again from its recorded commands.';
+  if (result.other) {
+    $('note').textContent += ' The result is from simulator version ' + result.version +
+      '; this version flies it differently perhaps.';
+  }
 }
 
 function list() {
@@ -448,14 +466,168 @@ window.viewer = {
   get state() { return {time, on, view}; },
 };
 
-try {
-  result = await get('/result');
-  park();
-  list();
-  describe();
-  if (!window.noLoop) renderer.setAnimationLoop(draw);
-} catch (error) {
-  $('note').textContent = 'Cannot get the result: ' + error.message;
+// ---- A running race: the program sends events. ----
+
+async function send(url, body) {
+  const answer = await fetch(url, {method: 'POST', headers: {'X-Key': KEY}, body: JSON.stringify(body)})
+    .catch(() => null);
+  if (!answer || !answer.ok) tell('The program does not answer. It may have ended already.');
+}
+
+function tell(text) {
+  $('done').textContent = text;
+  $('done').hidden = !text;
+  if (!$('menu').hidden) $('note').textContent = text;
+}
+
+function watch() {
+  const ROWS = 5000;  // states of one race: 120 s at 30 a second, and some
+  let tracks = [], chosen, rows = [], clock = 0, ended = false, last = performance.now(), summary = '', gates_;
+
+  // The course with the drone at its start, and an empty line that grows with the flight.
+  function prepare(course, seed) {
+    const [n, e, d, yaw] = course.start;
+    const at = point(n, e, d);
+    build(course.gates, [at], seed + 1);
+    trail.geometry = new T.BufferGeometry();
+    trail.geometry.setAttribute('position', new T.BufferAttribute(new Float32Array(ROWS * 3), 3));
+    trail.geometry.attributes.position.setXYZ(0, at.x, at.y, at.z);
+    rows = [{t: 0, position: at, quaternion: turned(yaw), speed: 0, passed: 0}];
+    clock = 0;
+    ended = false;
+    fresh = true;
+  }
+
+  function select(key) {
+    chosen = key;
+    tracks.forEach((track, i) => $('list').children[i].setAttribute('aria-pressed', track.key === key));
+    prepare(tracks.find(track => track.key === key), 0);
+    gates_ = tracks.find(track => track.key === key).gates;
+  }
+
+  const on = {
+    menu(data) {
+      tracks = data.tracks;
+      $('menu').hidden = false;
+      $('bar').hidden = $('hud').hidden = $('done').hidden = true;
+      $('list').replaceChildren(...tracks.map(track => {
+        const button = document.createElement('button');
+        const name = document.createElement('b'), facts = document.createElement('span');
+        name.textContent = track.label;
+        facts.textContent = track.gates.length + (track.gates.length === 1 ? ' gate' : ' gates');
+        button.append(name, facts);
+        button.onclick = () => select(track.key);
+        return button;
+      }));
+      $('note').textContent = 'Choose a track and press Start. ' +
+        (data.seeds === 1 ? 'One race, seed 0.' : data.seeds + ' races, seeds 0 to ' + (data.seeds - 1) + '.');
+      select(data.chosen);
+      $('start').focus();
+    },
+    wait(data) {
+      gates_ = data.gates;
+      prepare(data, data.seed);
+      $('menu').hidden = true;
+      $('bar').hidden = $('hud').hidden = false;
+      $('round').textContent = 'race ' + data.race + ' of ' + data.races + ', seed ' + data.seed;
+      const before = data.last;
+      tell((before ? 'Race ' + before.race + ': ' + ENDS[before.reason] + ' ' + before.time.toFixed(2) + ' s\n' : '') +
+           'Waiting for your program');
+    },
+    state(data) {
+      const [n, e, d] = data.position, [w, x, y, z] = data.attitude;
+      const row = {t: data.time, position: point(n, e, d), quaternion: new T.Quaternion(y, -z, -x, w).normalize(),
+                   speed: data.speed, passed: data.passed};
+      // Standing states replace each other; so does the start for a page that comes in the flight.
+      const late = rows.length === 1 && data.time > .2;
+      if (late || data.time <= rows[rows.length - 1].t) rows.pop();
+      if (rows.length === ROWS) return;
+      trail.geometry.attributes.position.setXYZ(rows.length, row.position.x, row.position.y, row.position.z);
+      trail.geometry.attributes.position.needsUpdate = true;
+      rows.push(row);
+      if (late) clock = row.t;
+      if (data.time > 0) tell('');
+    },
+    over(data) {
+      ended = true;
+      summary = ENDS[data.reason] + ' ' + data.time.toFixed(2) + ' s, ' +
+        data.gates + '/' + gates_.length + ' gates' +
+        (data.late > .1 ? '\nThe simulator ran ' + data.late.toFixed(2) + ' s late: a result would be refused' : '');
+      tell(summary);
+    },
+    series(data) {
+      tell(summary + '\nFinished ' + data.finished + '/' + data.races +
+           (data.average === null ? '' : ', average ' + data.average.toFixed(2) + ' s') +
+           (data.written === null ? '' : '\nWritten to ' + data.written));
+    },
+  };
+
+  function frame(now) {
+    const dt = Math.min(.1, Math.max(0, (now - last) / 1000));
+    last = now;
+    if (!rows.length) return;
+    props.forEach((prop, i) => prop.rotation.y += (i % 3 ? -1 : 1) * dt * 47);
+    // The picture runs a little behind the newest state, to have two to draw between.
+    const newest = rows[rows.length - 1].t;
+    clock += dt;
+    if (!ended) clock += (newest - .05 - clock) * Math.min(1, 3 * dt);
+    clock = Math.min(newest, Math.max(clock, newest - .3));
+    let i = rows.length - 1;
+    while (i > 0 && rows[i].t > clock) i--;
+    const a = rows[i], b = rows[Math.min(i + 1, rows.length - 1)];
+    const part = b.t > a.t ? Math.max(0, (clock - a.t) / (b.t - a.t)) : 0;
+    show({
+      position: new T.Vector3().lerpVectors(a.position, b.position, part),
+      quaternion: new T.Quaternion().slerpQuaternions(a.quaternion, b.quaternion, part),
+      speed: a.speed + (b.speed - a.speed) * part,
+      time: clock, passed: a.passed, trail: i + 1,
+    }, dt);
+    if (!$('menu').hidden) showOff(point(...gates_[0].slice(0, 3)));
+    renderer.render(scene, camera);
+  }
+
+  $('play').hidden = true;
+  $('start').hidden = false;
+  $('done').classList.add('live');
+  $('title').textContent = 'Gate race';
+  $('keys').textContent = 'Keys: 1 to 4 choose a track, Enter starts, Q ends the program.';
+  $('start').onclick = () => send('/control/start', {track: chosen});
+  $('again').onclick = () => send('/control/restart');
+  $('exit').onclick = () => send('/control/menu');
+
+  addEventListener('keydown', e => {
+    if (!$('ended').hidden || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
+    const key = e.key.toLowerCase();
+    let action;
+    if ($('menu').hidden) action = {'r': $('again').onclick, 'c': switchCamera, 'escape': $('exit').onclick}[key];
+    else if (key === 'q') action = quit;
+    else if (key === 'enter') action = $('start').onclick;
+    else if (tracks[Number(key) - 1]) action = () => select(tracks[Number(key) - 1].key);
+    if (action) {
+      e.preventDefault();
+      action();
+    }
+  });
+
+  events = new EventSource('/events');
+  for (const kind in on) events.addEventListener(kind, event => on[kind](JSON.parse(event.data)));
+  events.onerror = () => tell('The program does not answer. It may have ended already.');
+  renderer.setAnimationLoop(frame);
+  window.viewer = {get state() { return {time: clock, view, trail: rows.length}; }};
+}
+
+if (LIVE) watch();
+else {
+  try {
+    result = await get('/result');
+    park();
+    list();
+    describe();
+    if (!window.noLoop) renderer.setAnimationLoop(draw);
+  } catch (error) {
+    $('note').textContent = 'Cannot get the result: ' + error.message;
+  }
 }
 </script>
 </body>
