@@ -1,0 +1,106 @@
+"""Gate courses in NED metres and the pass and hit checks that judge a flight."""
+
+from dataclasses import dataclass
+from math import cos, inf, sin
+
+import numpy as np
+
+OUTER = 2.7
+OPENING = 1.5
+DEPTH = 0.26
+DRONE_RADIUS = 0.215
+# Over twice the 1.91 m from a gate's centre to its farthest corner.
+CLEARANCE = 4.0
+
+
+@dataclass(frozen=True)
+class Gate:
+    """Square gate; yaw is the heading in which it is flown through."""
+
+    center: np.ndarray
+    yaw: float
+
+    def corners(self, size):
+        """Top-left, top-right, bottom-right, bottom-left as seen on approach."""
+        right = np.array([-np.sin(self.yaw), np.cos(self.yaw), 0.0])
+        down = np.array([0.0, 0.0, 1.0])
+        signs = ((-1, -1), (1, -1), (1, 1), (-1, 1))
+        return np.array([self.center + size / 2 * (r * right + d * down) for r, d in signs])
+
+
+@dataclass(frozen=True)
+class Course:
+    start: np.ndarray
+    start_yaw: float
+    gates: tuple[Gate, ...]
+
+
+def _distance2(p, q, lo, hi):
+    """Smallest squared distance from segment pq to the box from lo to hi."""
+    axes = [(a, b - a, l, h) for a, b, l, h in zip(p, q, lo, hi)]
+    # Between these cuts the squared distance is one quadratic in t.
+    cuts = [0.0, 1.0]
+    for a, v, l, h in axes:
+        if v:
+            cuts += [t for t in ((l - a) / v, (h - a) / v) if 0 < t < 1]
+    cuts.sort()
+    best = inf
+    for t0, t1 in zip(cuts, cuts[1:]):
+        mid = (t0 + t1) / 2
+        outside = []
+        for a, v, l, h in axes:
+            if a + mid * v < l:
+                outside.append((a - l, v))
+            elif a + mid * v > h:
+                outside.append((a - h, v))
+        vv = sum(v * v for _, v in outside)
+        t = min(max(-sum(o * v for o, v in outside) / vv, t0), t1) if vv else t0
+        best = min(best, sum((o + t * v) ** 2 for o, v in outside))
+    return best
+
+
+def _bar(right0, right1, down0, down1):
+    return (-DEPTH / 2, right0, down0), (DEPTH / 2, right1, down1)
+
+
+_O, _I = OUTER / 2, OPENING / 2
+# The frame in gate axes (along, right, down).
+_BARS = (_bar(-_O, -_I, -_O, _O), _bar(_I, _O, -_O, _O),
+         _bar(-_I, _I, -_O, -_I), _bar(-_I, _I, _I, _O))
+# No point farther than this from a gate's centre can touch it.
+_REACH2 = (np.linalg.norm((_O, _O, DEPTH / 2)) + DRONE_RADIUS) ** 2
+
+
+class Tracker:
+    """Follows a flight through a course, one straight step at a time."""
+
+    def __init__(self, course):
+        self.next_gate = 0
+        self._gates = [(g.center.tolist(), cos(g.yaw), sin(g.yaw)) for g in course.gates]
+
+    @property
+    def finished(self):
+        return self.next_gate == len(self._gates)
+
+    def update(self, p0, p1):
+        """Return "pass", "gate hit", "ground hit" or None for the step p0 to p1."""
+        p0, p1 = p0.tolist(), p1.tolist()
+        if max(p0[2], p1[2]) >= -DRONE_RADIUS:
+            return "ground hit"
+        event = None
+        for i, (center, c, s) in enumerate(self._gates):
+            if _distance2(p0, p1, center, center) > _REACH2:
+                continue
+            a, b = [
+                (x * c + y * s, y * c - x * s, z)
+                for x, y, z in ([u - v for u, v in zip(p, center)] for p in (p0, p1))
+            ]
+            if any(_distance2(a, b, lo, hi) <= DRONE_RADIUS**2 for lo, hi in _BARS):
+                return "gate hit"
+            if i == self.next_gate and a[0] < 0 <= b[0]:
+                t = a[0] / (a[0] - b[0])
+                if all(abs(a[k] + t * (b[k] - a[k])) < _I for k in (1, 2)):
+                    event = "pass"
+        if event:
+            self.next_gate += 1
+        return event
