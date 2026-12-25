@@ -184,3 +184,40 @@ def test_phone(browser, program):
     assert len({box["y"] for box in boxes}) <= 2
     assert all(box["x"] >= 0 and box["x"] + box["width"] <= 390 for box in boxes)
     clean(page)
+
+
+def test_quality(browser, program):
+    page = open_page(browser, program[1], size=(320, 240))
+    assert page.evaluate("viewer.quality") == "low"  # no graphics chip here
+    page.click("#list button >> nth=0")
+    expect(page.locator("#bar")).to_be_visible(timeout=WAIT)
+    page.evaluate("viewer.seek(1)")
+    draw(page)
+    before = shown(page), state(page)
+    for name in "medium", "high":
+        page.click("#quality")
+        expect(page.locator("#quality")).to_have_text(f"Quality: {name}")
+        draw(page)
+        assert page.evaluate("viewer.quality") == name
+        assert (shown(page), state(page)) == before
+    page.reload()  # the choice stays, also in the menu
+    expect(page.locator("#list button")).to_have_count(10, timeout=WAIT)
+    expect(page.locator("#quality2")).to_have_text("Quality: high")
+    page.keyboard.press("g")
+    assert page.evaluate("viewer.quality") == "low"
+    draw(page)
+    clean(page)
+
+
+def test_a_slow_computer_gets_a_lower_quality(browser, program):
+    page = browser.new_page(viewport={"width": 320, "height": 240}, device_scale_factor=1)
+    # hides that no graphics chip is here
+    page.add_init_script("for (const kind of [WebGLRenderingContext, WebGL2RenderingContext])"
+                         " kind.prototype.getExtension = (get => function (name) {"
+                         " return /renderer_info/.test(name) ? null : get.call(this, name); }"
+                         ")(kind.prototype.getExtension);")
+    page.goto(program[1])
+    expect(page.locator("#quality2")).to_have_text("Quality: medium", timeout=WAIT)
+    page.click("#list button >> nth=0", timeout=WAIT)
+    expect(page.locator("#quality")).to_have_text("Quality: low", timeout=WAIT)
+    page.close()

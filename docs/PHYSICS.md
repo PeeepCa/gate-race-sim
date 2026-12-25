@@ -10,7 +10,7 @@ The simulated drone is a 5-inch racing drone of 0.87 kg. [RotorPy](https://githu
 | thrust, drag, lift, loss of thrust when climbing, battery | our fit to 8 flights of that dataset, up to 21.8 m/s |
 | delay and rate controller | our choice from 8 settings, compared on 4 of these flights |
 | turning strength, idle and full rotor speed, yaw torque, rotor lag 0.04 s | [measurements of another 5-inch drone](https://arxiv.org/abs/2504.21586) (TU Delft); our fit gave 0.047 s for the lag |
-| full thrust 4 times the weight | a rule of this simulator (D23). The recorded drone is stronger. A published drone that beat human champions has [4.1](https://doi.org/10.1038/s41586-023-06419-4) |
+| full thrust 4 times the weight with a full battery; it falls with the voltage | a rule of this simulator (D23). The recorded drone is stronger. A published drone that beat human champions has [4.1](https://doi.org/10.1038/s41586-023-06419-4) |
 
 ## How near is it?
 

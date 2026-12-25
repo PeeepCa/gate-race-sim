@@ -17,7 +17,7 @@ from test_view import FALL, ask, page_key
 from test_view_page import WAIT, browser, clean  # noqa: F401  (browser is a fixture)
 from udp_client import free_port
 
-from gate_race import cli, server, track_file
+from gate_race import VERSION, cli, server, track_file
 from gate_race.replay import replay
 from gate_race.view import Live, make_live_server, make_server
 from gate_race.verify import checksum
@@ -100,6 +100,9 @@ def test_controls(web):
     assert post(httpd, "/control/start", '{"track": "easy"}', key) == 200
     for path in "/control/restart", "/control/menu", "/exit":
         assert post(httpd, path, key=key) == 200
+    deadline = time.perf_counter() + 5
+    while len(asked) < 4 and time.perf_counter() < deadline:  # the answer goes out before the button counts
+        time.sleep(0.01)
     assert asked == [("start", "easy"), ("restart", None), ("menu", None), ("exit", None)]
 
 
@@ -136,7 +139,7 @@ def test_note_for_another_version():
     _, course = track_file.load("easy")
     races = [{"seed": seed, **replay(course, seed, FALL), "late": 0.0, "skipped": 0.0,
               "commands": FALL, "sha256": checksum(FALL)} for seed in (0,)]
-    for version, other in ("0.1.0", False), ("0.0.9", True):
+    for version, other in (VERSION, False), ("0.0.9", True):
         httpd = make_server({"version": version, "track": "easy", "team": "t",
                              "seeds": [0], "races": races})
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -412,7 +415,7 @@ def test_page(browser, tmp_path):  # noqa: F811
         expect(page.locator("#done")).to_contain_text("Waiting for your program")
         expect(page.locator("#round")).to_have_text("race 1 of 1, seed 0")
         expect(page.locator("#bar button:visible")).to_have_text(
-            ["Restart", "Camera: chase", "Exit"])
+            ["Restart", "Camera: chase", "Quality: low", "Exit"])
         client = client_of(program, 100)
         until(page, "viewer.state.time > 1.2")
         page.screenshot(path="/tmp/view-t9.png")
