@@ -1,6 +1,10 @@
+import socket
+import threading
+
 import cv2
 import numpy as np
 import pytest
+from pymavlink.dialects.v20 import common as mavlink
 from udp_client import WAIT, fly
 
 from gate_race import server
@@ -60,7 +64,7 @@ def test_no_motion_before_the_first_command(finished):
 
 def test_finished_race(finished):
     result = finished["result"]
-    assert set(result) == {"reason", "gates", "time", "late", "skipped"}
+    assert set(result) == {"reason", "gates", "time", "late", "skipped", "commands"}
     assert (result["reason"], result["gates"]) == ("finished", 1)
     assert 0 <= result["late"] < 0.1
     assert 0 <= result["skipped"] <= 0.1
@@ -112,3 +116,28 @@ def test_race_does_not_wait_for_a_slow_drawing():
     assert race["lost"] == 0
     assert (np.diff([frame.sim_time_ns for frame in frames]) > 0).all()
     assert np.median(race["ages"]) > 0.15  # the time it shows, not the time it was sent
+
+
+def test_of_two_commands_in_one_step_the_later_counts():
+    client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    client.bind(("127.0.0.1", 0))
+    client.settimeout(30)
+
+    def send():
+        address = client.recvfrom(2048)[1]
+        mav = mavlink.MAVLink(None, srcSystem=255, srcComponent=1)
+        # One datagram, so that both arrive in one step; -0.5 is limited to 0.
+        client.sendto(b"".join(
+            mav.set_attitude_target_encode(
+                0, 1, 1, 128, [1, 0, 0, 0], 0.0, 0.0, 0.0, thrust
+            ).pack(mav)
+            for thrust in (0.75, -0.5)
+        ), address)
+
+    sender = threading.Thread(target=send)
+    sender.start()
+    course = Course(np.array([0.0, 0.0, -2.5]), 0.0, (Gate(np.array([6.0, 0.0, -2.5]), 0.0),))
+    result = server.race(course, SEED, mavlink_port=client.getsockname()[1])
+    sender.join()
+    client.close()
+    assert result["commands"] == [[0, 0.0, 0.0, 0.0, 0.0]]

@@ -107,8 +107,8 @@ def _end(event, tracker, sim_time, limit):
 def race(course, seed, host="127.0.0.1", mavlink_port=14550, vision_port=5600):
     """Serve one race, which the drone starts with the first command.
 
-    Returns reason, gates passed, time of flight in s, the largest lateness in s and the share
-    of images skipped.
+    Returns reason, gates passed, time of flight in s, the largest lateness in s, the share
+    of images skipped and the commands as [step, thrust, roll, pitch, yaw rate] (D6).
     """
     cv2.setNumThreads(1)
     drone = link(seed, course)
@@ -120,6 +120,7 @@ def race(course, seed, host="127.0.0.1", mavlink_port=14550, vision_port=5600):
     command = reason = None
     pending = deque()  # (step, drawing) of the images not yet sent
     frames = skipped = steps = 0
+    commands = []
     late = 0.0
     obs = drone.observe()
     last = obs.attitude  # at the image before
@@ -135,7 +136,9 @@ def race(course, seed, host="127.0.0.1", mavlink_port=14550, vision_port=5600):
             late = max(late, -wait)
             time.sleep(max(0.0, wait))
             steps += 1
-            command = _receive(telemetry) or command
+            if received := _receive(telemetry):
+                command = received
+                commands.append([drone.steps, command.thrust, *command.body_rates])
             if command:
                 before = obs.exact.position
                 obs = drone.step(command)
@@ -172,4 +175,5 @@ def race(course, seed, host="127.0.0.1", mavlink_port=14550, vision_port=5600):
         "time": obs.time,
         "late": late,
         "skipped": skipped / max(1, steps // FRAME_STEPS),
+        "commands": commands,
     }
