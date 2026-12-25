@@ -10,6 +10,7 @@ from pathlib import Path
 from gate_race import VERSION, server, track_file
 from gate_race.table import table
 from gate_race.verify import TEAM, checksum, verify
+from gate_race.view import view
 
 # Ctrl-C reaches the drawing processes too; they import this module, and only the server
 # is to answer, or each of them prints a traceback.
@@ -23,8 +24,15 @@ def main():
             parser = argparse.ArgumentParser(prog=f"gate-race {name}", description=run.__doc__)
             parser.add_argument("path", type=Path, metavar=what)
             sys.exit(run(parser.parse_args(sys.argv[2:]).path))
+    if sys.argv[1:2] == ["view"]:
+        parser = argparse.ArgumentParser(prog="gate-race view", description=view.__doc__)
+        parser.add_argument("path", type=Path, metavar="FILE")
+        parser.add_argument("--no-browser", action="store_true", help="only print the address")
+        args = parser.parse_args(sys.argv[2:])
+        sys.exit(view(args.path, not args.no_browser))
     parser = argparse.ArgumentParser(prog="gate-race", description="A small drone gate-race simulator.",
-                                     epilog="also: gate-race verify FILE, gate-race table FOLDER")
+                                     epilog="also: gate-race verify FILE, gate-race table FOLDER, "
+                                            "gate-race view FILE")
     parser.add_argument("--version", action="version", version=VERSION)
     parser.add_argument("--track", help="easy, medium, hard or a track file")
     parser.add_argument("--seeds", type=int, default=1, metavar="N",

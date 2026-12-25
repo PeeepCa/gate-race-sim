@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gate race</title>
+<style>
+:root { color-scheme: light; --ink: #10262e; --card: #fffdf6; --hot: #e8432e; }
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; margin: 0; }
+body { background: #8fcbe6; color: var(--ink); font: 500 16px/1.4 system-ui, sans-serif; overflow: hidden; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#hud { position: fixed; top: 0; left: 0; right: 0; display: flex; gap: 22px; padding: 14px 18px; color: #fff;
+  background: linear-gradient(#10262ebb, #10262e00); pointer-events: none; }
+#hud b { display: block; font-size: clamp(26px, 6vw, 40px); line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; }
+#hud span { font-size: 14px; }
+#bar { position: fixed; bottom: 16px; left: 0; right: 0; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 0 12px; }
+button { font: 700 16px/1 system-ui, sans-serif; min-height: 46px; padding: 0 18px; border: 0; border-radius: 8px;
+  background: var(--card); color: var(--ink); cursor: pointer; }
+button.main { background: var(--hot); color: #fff; }
+button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+#menu { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding: 12px; }
+#card { width: min(100%, 560px); max-height: 100%; overflow: auto; background: var(--card); border-radius: 14px; padding: 16px; }
+h1 { font-size: 26px; line-height: 1.1; margin: 0; font-weight: 800; overflow-wrap: anywhere; }
+p { margin: 4px 0 8px; }
+#list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#list button { min-height: 44px; padding: 4px 10px; background: #e7eef0; text-align: left; }
+#list span { display: block; font-size: 13px; font-weight: 500; line-height: 1.3; }
+#list b { display: block; font-size: 14px; }
+#foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; }
+#done, #ended { position: fixed; top: 32%; left: 0; right: 0; padding: 0 16px; text-align: center; color: #fff;
+  font-size: clamp(30px, 8vw, 60px); font-weight: 800; line-height: 1.1; text-shadow: 0 2px 14px #10262e; pointer-events: none; }
+#ended { color: var(--ink); text-shadow: none; font-size: 24px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="3D view of the race"></canvas>
+<div id="hud" hidden>
+  <div><b id="t">0.00</b><span>seconds</span></div>
+  <div><b id="g">0/0</b><span>gates</span></div>
+  <div><b id="v">0.0</b><span>m/s</span></div>
+</div>
+<div id="done" hidden></div>
+<div id="bar" hidden>
+  <button id="play" class="main">Start</button>
+  <button id="again">Restart</button>
+  <button id="cam">Camera: chase</button>
+  <button id="exit">Exit</button>
+</div>
+<div id="menu">
+  <div id="card">
+    <h1 id="title">Gate race</h1>
+    <p id="note">Loading...</p>
+    <div id="list"></div>
+    <div id="foot"><span>Keys: 1 to 9 and 0 choose a race, Q ends the program.</span><button id="quit">Exit</button></div>
+  </div>
+</div>
+<div id="ended" hidden>The program has ended. You can close this page.</div>
+
+<script type="module">
+import * as T from '/three.module.min.js';
+
+const $ = id => document.getElementById(id);
+
+// ---- Drawing. It knows nothing about where the data comes from. ----
+
+// NED metres to the axes of three.js
+const point = (n, e, d) => new T.Vector3(e, -d, -n);
+const material = (color, more) => new T.MeshStandardMaterial({color, roughness: .8, ...more});
+
+const renderer = new T.WebGLRenderer({canvas: $('c'), antialias: true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = T.PCFSoftShadowMap;
+const scene = new T.Scene(), sky = new T.Color('#a9dcef');
+scene.background = sky;
+scene.fog = new T.Fog(sky, 60, 240);
+const camera = new T.PerspectiveCamera(62, 1, .05, 600);
+scene.add(new T.HemisphereLight('#e6f6ff', '#6f8f55', 1.7));
+const sun = new T.DirectionalLight('#fff1d2', 2.6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, {left: -28, right: 28, top: 28, bottom: -28, far: 120});
+sun.shadow.bias = -.0006;
+scene.add(sun, sun.target);
+
+// Field with mown stripes
+{
+  const picture = document.createElement('canvas');
+  picture.width = picture.height = 256;
+  const pen = picture.getContext('2d');
+  pen.fillStyle = '#7fae58';
+  pen.fillRect(0, 0, 256, 256);
+  pen.fillStyle = '#8aba61';
+  pen.fillRect(0, 0, 128, 256);
+  for (let i = 0; i < 5000; i++) {
+    pen.fillStyle = i % 2 ? '#ffffff12' : '#1a3a1012';
+    pen.fillRect(Math.random() * 256, Math.random() * 256, 2, 3);
+  }
+  const grass = new T.CanvasTexture(picture);
+  grass.wrapS = grass.wrapT = T.RepeatWrapping;
+  grass.repeat.set(80, 80);
+  grass.anisotropy = 8;
+  grass.colorSpace = T.SRGBColorSpace;
+  const field = new T.Mesh(new T.PlaneGeometry(800, 800), material('#fff', {map: grass, roughness: 1}));
+  field.rotation.x = -Math.PI / 2;
+  field.receiveShadow = true;
+  scene.add(field);
+}
+
+// Drone, true size: 28 cm wide
+const drone = new T.Group(), props = [];
+{
+  const add = (shape, look, x, y, z) => {
+    const part = new T.Mesh(shape, look);
+    part.position.set(x, y, z);
+    part.castShadow = true;
+    drone.add(part);
+    return part;
+  };
+  const dark = material('#1c2428'), hot = material('#e8432e', {roughness: .4});
+  add(new T.BoxGeometry(.07, .035, .15), dark, 0, 0, 0);
+  add(new T.BoxGeometry(.05, .03, .1), hot, 0, .03, .01);
+  add(new T.SphereGeometry(.016, 16, 12), material('#0b0f11', {roughness: .1}), 0, .02, -.08);
+  for (const side of [1, -1]) {
+    add(new T.BoxGeometry(.3, .012, .022), dark, 0, 0, 0).rotation.y = side * Math.PI / 4;
+  }
+  for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    add(new T.CylinderGeometry(.014, .014, .03, 14), dark, a * .106, .015, b * .106);
+    const disc = new T.MeshBasicMaterial({color: b < 0 ? '#e8432e' : '#ffffff', transparent: true, opacity: .45});
+    const prop = add(new T.CylinderGeometry(.062, .062, .002, 28), disc, a * .106, .034, b * .106);
+    prop.add(new T.Mesh(new T.BoxGeometry(.12, .003, .012), dark));
+    props.push(prop);
+  }
+}
+scene.add(drone);
+
+// Gates, trees and the line of the flight
+const post = material('#fffdf6'), next = material('#e8432e', {emissive: '#e8432e', emissiveIntensity: .35});
+const past = material('#2f7f9e');
+let world, gates = [], trail;
+
+// gates: [n, e, d, yaw]; path: points the drone flies over, at least the start
+function build(course, path, seed) {
+  if (world) scene.remove(world);
+  world = new T.Group();
+  scene.add(world);
+  gates = course.map(([n, e, d, yaw]) => {
+    const gate = new T.Group();
+    gate.position.copy(point(n, e, d));
+    gate.rotation.y = -yaw;
+    const bars = [[0, 1.05, 2.7, .6], [0, -1.05, 2.7, .6], [1.05, 0, .6, 1.5], [-1.05, 0, .6, 1.5]].map(([x, y, w, h]) => {
+      const bar = new T.Mesh(new T.BoxGeometry(w, h, .26), post);
+      bar.position.set(x, y, 0);
+      bar.castShadow = bar.receiveShadow = true;
+      gate.add(bar);
+      return bar;
+    });
+    const legs = -d - 1.35;
+    if (legs > .02) for (const x of [-1.2, 1.2]) {
+      const leg = new T.Mesh(new T.CylinderGeometry(.05, .05, legs, 10), material('#48565c'));
+      leg.position.set(x, -1.35 - legs / 2, 0);
+      leg.castShadow = true;
+      gate.add(leg);
+    }
+    world.add(gate);
+    return bars;
+  });
+  plant([...path, ...course.map(([n, e, d]) => point(n, e, d))], path.length, seed);
+  trail = new T.Line(new T.BufferGeometry().setFromPoints(path),
+                     new T.LineBasicMaterial({color: '#e8432e', transparent: true, opacity: .85}));
+  trail.frustumCulled = false;
+  world.add(trail);
+}
+
+// Trees around the course, none near a gate or the flight; the same for the same seed.
+function plant(near, pathPoints, seed) {
+  const random = () => (seed = (seed * 16807 + 7) % 2147483647) / 2147483647;
+  const spots = [];
+  for (let i = 0; i < 4000 && spots.length < 260; i++) {
+    const base = near[Math.floor(random() * near.length)], angle = random() * 6.283, away = 10 + random() * 70;
+    const spot = new T.Vector3(base.x + Math.cos(angle) * away, 0, base.z + Math.sin(angle) * away);
+    const clear = near.every((other, j) => j % 6 && j < pathPoints || Math.hypot(other.x - spot.x, other.z - spot.z) > 9);
+    if (clear) spots.push([spot, .8 + random() * 1.1]);
+  }
+  const crowns = new T.InstancedMesh(new T.IcosahedronGeometry(1.7, 1), material('#fff', {flatShading: true}), spots.length * 2);
+  const trunks = new T.InstancedMesh(new T.CylinderGeometry(.16, .24, 2.4, 7), material('#7a5a3f'), spots.length);
+  const matrix = new T.Matrix4(), upright = new T.Quaternion(), color = new T.Color();
+  spots.forEach(([p, s], i) => {
+    for (const j of [0, 1]) {
+      matrix.compose(new T.Vector3(p.x + j * .7 * s, (3 + j * 1.2) * s, p.z + j * .3 * s), upright,
+                     new T.Vector3(s * (1 - j * .3), s * (1.1 - j * .3), s * (1 - j * .3)));
+      crowns.setMatrixAt(i * 2 + j, matrix);
+      crowns.setColorAt(i * 2 + j, color.setHSL(.27 + random() * .06, .38, .3 + random() * .1));
+    }
+    matrix.compose(new T.Vector3(p.x, 1.2 * s, p.z), upright, new T.Vector3(s, s, s));
+    trunks.setMatrixAt(i, matrix);
+  });
+  crowns.castShadow = trunks.castShadow = true;
+  world.add(crowns, trunks);
+}
+
+const VIEWS = ['chase', 'onboard', 'free'];
+let view = 0, orbit = [.7, .35, 5], fresh = true;
+const heading = new T.Vector3(), spare = new T.Vector3();
+const TILT = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), .349);  // on-board camera, 20 degrees up
+
+// The drone, the gate colours, the numbers and the camera for one moment.
+// now: {position, quaternion, time, speed, passed, trail: points of the line to show}
+function show(now, dt) {
+  const p = now.position;
+  drone.position.copy(p);
+  drone.quaternion.copy(now.quaternion);
+  trail.geometry.setDrawRange(0, now.trail);
+  gates.forEach((bars, i) => bars.forEach(bar => bar.material = i < now.passed ? past : i === now.passed ? next : post));
+  $('t').textContent = now.time.toFixed(2);
+  $('g').textContent = now.passed + '/' + gates.length;
+  $('v').textContent = now.speed.toFixed(1);
+  drone.visible = view !== 1;
+  if (view === 1) {
+    camera.position.copy(p);
+    camera.quaternion.copy(drone.quaternion).multiply(TILT);
+  } else if (view === 0) {
+    const ahead = new T.Vector3(0, 0, -1).applyQuaternion(drone.quaternion);
+    ahead.y = 0;
+    ahead.normalize();
+    if (fresh) heading.copy(ahead);
+    else heading.lerp(ahead, 1 - Math.exp(-4 * dt)).normalize();
+    spare.copy(p).addScaledVector(heading, -1.5);
+    spare.y = p.y + .5;
+    camera.position.copy(spare);
+    camera.lookAt(p.x + heading.x * 3, p.y + .1, p.z + heading.z * 3);
+  } else {
+    const [around, up, far] = orbit;
+    camera.position.set(p.x + far * Math.cos(up) * Math.sin(around), Math.max(.3, p.y + far * Math.sin(up)),
+                        p.z + far * Math.cos(up) * Math.cos(around));
+    camera.lookAt(p);
+  }
+  fresh = false;
+  sun.target.position.copy(p);
+  sun.position.copy(p).add(spare.set(22, 40, 14));
+}
+
+// Behind the menu: a close look at the drone, with the first gate beyond it.
+function showOff(gate) {
+  const p = drone.position;
+  camera.position.set(p.x + Math.sin(.6) * 1.3, p.y + .35, p.z + Math.cos(.6) * 1.3);
+  camera.lookAt(p.x + (gate.x - p.x) * .05, p.y - .35, p.z + (gate.z - p.z) * .05);
+  drone.visible = true;
+}
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.fov = camera.aspect < 1 ? 80 : 62;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+let grab = null;
+$('c').onpointerdown = e => grab = [e.clientX, e.clientY];
+addEventListener('pointerup', () => grab = null);
+addEventListener('pointermove', e => {
+  if (!grab || view !== 2) return;
+  orbit[0] -= (e.clientX - grab[0]) * .008;
+  orbit[1] = Math.min(1.4, Math.max(-.2, orbit[1] + (e.clientY - grab[1]) * .006));
+  grab = [e.clientX, e.clientY];
+});
+$('c').onwheel = e => orbit[2] = Math.min(60, Math.max(1, orbit[2] * (1 + e.deltaY * .001)));
+
+// ---- Playing a stored result: the data comes from the server. ----
+
+const KEY = '__KEY__';
+const ENDS = {'finished': 'Finished in', 'gate hit': 'Gate hit after', 'ground hit': 'Ground hit after',
+              'time limit': 'Time limit after'};
+let result, race, time = 0, on = false, loading = false;
+
+const get = async url => {
+  const answer = await fetch(url);
+  if (!answer.ok) throw new Error(answer.statusText);
+  return answer.json();
+};
+
+// Yaw as in NED: clockwise seen from above.
+const turned = yaw => new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), -yaw);
+
+// The course with the drone at its start, as behind the menu.
+function park() {
+  const [n, e, d, yaw] = result.start;
+  race = null;
+  build(result.gates, [point(n, e, d)], 1);
+  show({position: point(n, e, d), quaternion: turned(yaw), time: 0, speed: 0, passed: 0, trail: 0}, 0);
+}
+
+async function open(seed) {
+  if (loading || !result.races[seed]) return;
+  loading = true;
+  $('note').textContent = 'Loading race ' + (seed + 1) + '...';
+  try {
+    const flight = await get('/race/' + seed);
+    // path rows are [time, n, e, d, qw, qx, qy, qz]
+    race = {...flight,
+            points: flight.path.map(row => point(row[1], row[2], row[3])),
+            turns: flight.path.map(row => new T.Quaternion(row[6], -row[7], -row[5], row[4]).normalize())};
+    build(result.gates, race.points, seed);
+    $('menu').hidden = true;
+    $('bar').hidden = $('hud').hidden = false;
+    reset();
+    $('play').focus();
+    describe();
+  } catch (error) {
+    $('note').textContent = 'Cannot get the race: ' + error.message;
+  }
+  loading = false;
+}
+
+// The recorded flight at the current time.
+function moment() {
+  const rows = race.path;
+  let i = 0, end = rows.length - 1;
+  while (end - i > 1) {
+    const middle = (i + end) >> 1;
+    if (rows[middle][0] <= time) i = middle;
+    else end = middle;
+  }
+  const step = rows[i + 1][0] - rows[i][0], part = Math.min(1, (time - rows[i][0]) / step);
+  return {
+    position: new T.Vector3().lerpVectors(race.points[i], race.points[i + 1], part),
+    quaternion: new T.Quaternion().slerpQuaternions(race.turns[i], race.turns[i + 1], part),
+    speed: time ? race.points[i].distanceTo(race.points[i + 1]) / step : 0,
+    passed: race.passes.filter(pass => pass <= time + 1e-6).length,
+    time, trail: i + 1,
+  };
+}
+
+function reset() {
+  time = 0;
+  on = false;
+  fresh = true;
+  $('done').hidden = true;
+  $('play').textContent = 'Start';
+}
+
+function play() {
+  if (time >= race.time) reset();
+  on = !on;
+  $('play').textContent = on ? 'Pause' : 'Start';
+}
+
+function restart() {
+  reset();
+  play();
+}
+
+function leave() {
+  reset();
+  park();
+  $('menu').hidden = false;
+  $('bar').hidden = $('hud').hidden = true;
+}
+
+function switchCamera() {
+  view = (view + 1) % 3;
+  fresh = true;
+  $('cam').textContent = 'Camera: ' + VIEWS[view];
+}
+
+async function quit() {
+  const answer = await fetch('/exit', {method: 'POST', headers: {'X-Key': KEY}}).catch(() => null);
+  if (!answer || !answer.ok) {
+    $('note').textContent = 'The program does not answer. It may have ended already.';
+    return;
+  }
+  renderer.setAnimationLoop(null);
+  result = null;
+  for (const id of ['c', 'menu', 'bar', 'hud', 'done']) $(id).hidden = true;
+  $('ended').hidden = false;
+}
+
+// The track, team and races in the menu. The file is a stranger's: text only.
+function describe() {
+  $('title').textContent = 'Track ' + result.track + ', team ' + result.team;
+  $('note').textContent = 'Choose a race. It is flown again from its recorded commands.';
+}
+
+function list() {
+  result.races.forEach((entry, i) => {
+    const button = document.createElement('button');
+    const name = document.createElement('b'), facts = document.createElement('span');
+    name.textContent = 'Race ' + (i + 1) + ': ' + entry.reason;
+    facts.textContent = entry.gates + '/' + result.gates.length + ' gates, ' + entry.time.toFixed(2) + ' s';
+    button.append(name, facts);
+    button.onclick = () => open(i);
+    $('list').append(button);
+  });
+}
+
+$('play').onclick = play;
+$('again').onclick = restart;
+$('cam').onclick = switchCamera;
+$('exit').onclick = leave;
+$('quit').onclick = quit;
+
+addEventListener('keydown', e => {
+  // A focused button takes Space and Enter itself; Ctrl+R stays the browser's.
+  if (!result || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
+  const key = e.key.toLowerCase();
+  let action;
+  if ($('menu').hidden) action = {' ': play, 'r': restart, 'c': switchCamera, 'escape': leave}[key];
+  else if (key === 'q') action = quit;
+  else if (/^[0-9]$/.test(key)) action = () => open((Number(key) + 9) % 10);
+  if (action) {
+    e.preventDefault();
+    action();
+  }
+});
+
+let last = performance.now();
+function draw(now) {
+  const dt = Math.min(.1, Math.max(0, (now - last) / 1000));
+  last = now;
+  if (!result) return;
+  props.forEach((prop, i) => prop.rotation.y += (i % 3 ? -1 : 1) * dt * 47);
+  if (race) {
+    if (on) {
+      time += dt;
+      if (time >= race.time) {
+        time = race.time;
+        on = false;
+        $('play').textContent = 'Start';
+        $('done').textContent = ENDS[race.reason] + ' ' + time.toFixed(2) + ' s';
+        $('done').hidden = false;
+      }
+    }
+    show(moment(), dt);
+  }
+  if (!$('menu').hidden) showOff(point(...result.gates[0].slice(0, 3)));
+  renderer.render(scene, camera);
+}
+
+// The tests move the clock with this instead of waiting.
+window.viewer = {
+  seek(seconds) { time = seconds; fresh = true; },
+  draw,
+  get state() { return {time, on, view}; },
+};
+
+try {
+  result = await get('/result');
+  park();
+  list();
+  describe();
+  if (!window.noLoop) renderer.setAnimationLoop(draw);
+} catch (error) {
+  $('note').textContent = 'Cannot get the result: ' + error.message;
+}
+</script>
+</body>
+</html>
