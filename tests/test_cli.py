@@ -11,7 +11,7 @@ import pytest
 from pymavlink.dialects.v20 import common as mavlink
 from udp_client import free_port
 
-from gate_race import cli, server
+from gate_race import VERSION, cli, server
 
 TRACK = {
     "name": "drop",
@@ -28,7 +28,7 @@ def run(option):
 
 def test_version():
     result = run("--version")
-    assert (result.returncode, result.stdout) == (0, "0.1.0\n")
+    assert (result.returncode, result.stdout) == (0, VERSION + "\n")
 
 
 def test_help():
@@ -134,7 +134,7 @@ def test_two_races_for_one_client(track, tmp_path):
 
     result = json.loads(out.read_text())
     assert set(result) == {"version", "track", "team", "seeds", "races"}
-    assert (result["version"], result["track"]) == ("0.1.0", "drop")
+    assert (result["version"], result["track"]) == (VERSION, "drop")
     assert (result["team"], result["seeds"]) == ("Team 1.a_b-c", [0, 1])
     for seed, race in enumerate(result["races"]):
         assert set(race) == FIELDS

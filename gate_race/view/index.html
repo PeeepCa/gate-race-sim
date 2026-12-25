@@ -473,9 +473,10 @@ const edge = new T.ExtrudeGeometry(ring(.86, .752), {depth: .264, bevelEnabled: 
 edge.attributes.uv.array.forEach((value, i, all) => all[i] = value / .216);
 body.kept = edge.kept = true;
 
+const signs = {};  // by number, used again
 function frame(gate, number) {
   const cover = new T.Mesh(body, post), check = new T.Mesh(edge, checks);
-  const sign = new T.MeshStandardMaterial({roughness: .8, transparent: true, map: picture(128, (pen, size) => {
+  const sign = signs[number] ||= new T.MeshStandardMaterial({roughness: .8, transparent: true, map: picture(128, (pen, size) => {
     pen.font = '800 104px system-ui, sans-serif';
     pen.textAlign = 'center';
     pen.textBaseline = 'middle';
@@ -768,7 +769,7 @@ function switchQuality() {
   setQuality(chosen);
 }
 
-// Under 25 pictures a second for 4 s in a race: one level lower, if nobody chose a level.
+// Under 25 pictures a second for 4 s in a race: low quality, if nobody chose a level.
 function keepUp() {
   const now = performance.now(), gap = now - before;
   before = now;
@@ -776,9 +777,12 @@ function keepUp() {
   since ||= now;
   counted++;
   if (now - since < 4000) return;
-  if (counted / (now - since) * 1000 < 25) setQuality(level === LEVELS.high ? 'medium' : 'low');
+  if (counted / (now - since) * 1000 < 25) setQuality('low');
   counted = since = 0;
 }
+
+// A hidden page draws nothing; that is no slow computer.
+document.addEventListener('visibilitychange', () => counted = since = 0);
 
 function paint(dt) {
   if (level.meadow) breathe(dt);
@@ -915,7 +919,7 @@ async function quit() {
   renderer.setAnimationLoop(null);
   events?.close();
   result = null;
-  for (const id of ['c', 'menu', 'bar', 'hud', 'done']) $(id).hidden = true;
+  for (const id of ['c', 'menu', 'bar', 'hud', 'done', 'lens']) $(id).hidden = true;
   $('ended').hidden = false;
 }
 

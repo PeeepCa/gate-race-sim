@@ -17,7 +17,7 @@ from test_view import FALL, ask, page_key
 from test_view_page import WAIT, browser, clean  # noqa: F401  (browser is a fixture)
 from udp_client import free_port
 
-from gate_race import cli, server, track_file
+from gate_race import VERSION, cli, server, track_file
 from gate_race.replay import replay
 from gate_race.view import Live, make_live_server, make_server
 from gate_race.verify import checksum
@@ -136,7 +136,7 @@ def test_note_for_another_version():
     _, course = track_file.load("easy")
     races = [{"seed": seed, **replay(course, seed, FALL), "late": 0.0, "skipped": 0.0,
               "commands": FALL, "sha256": checksum(FALL)} for seed in (0,)]
-    for version, other in ("0.1.0", False), ("0.0.9", True):
+    for version, other in (VERSION, False), ("0.0.9", True):
         httpd = make_server({"version": version, "track": "easy", "team": "t",
                              "seeds": [0], "races": races})
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
