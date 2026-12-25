@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "gate-race-sim"
+dynamic = ["version"]
+description = "A small drone gate-race simulator"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = [
+    "rotorpy>=3,<4",
+    "numpy",
+    "scipy",
+    "pymavlink",
+    "opencv-python-headless<4.12",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+gate-race = "gate_race.cli:main"
+
+[tool.hatch.version]
+path = "gate_race/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["gate_race"]
