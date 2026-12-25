@@ -7,7 +7,7 @@ One line per architecture decision, newest last, written by the architect on mai
 "Assumption" marks a point nobody has confirmed yet.
 
 - D1 (2026-12-25): an own repository, all of it under MIT | why: Josef chose it; the autopilot it was made for stays out of the shared code | tasks: T1
-- D2 (2026-12-25): assumption: the copyright line names the GitHub account PeeepCa | why: it is public already; Josef can change it | tasks: T1
+- D2 (2026-12-25): the copyright line names the GitHub account PeeepCa | why: confirmed by Josef | tasks: T1
 - D3 (2026-12-25): the physics, sensor, image and course code starts as a copy from the source repository at the merge of its eighth batch, and the two go their own ways after that | why: other teams should not need that repository, and results must not change when it does | tasks: T2, T3
 - D4 (2026-12-25): the simulator version is one constant and is raised with every change to physics, sensors, images, rules or our tracks | why: a result can be checked only by the version that made it; older entries stay in the table with their version | tasks: T1, T7
 - D5 (2026-12-25): assumption: start and end as a client sees them. Telemetry and images flow while the drone stands still; the first command starts the race and its clock; at the end everything is silent for 3 s; the next race sends from a new port, with time and image number from zero | why: no new message is needed, and a late command cannot start the next race | tasks: T3, T6, T10
@@ -22,3 +22,5 @@ One line per architecture decision, newest last, written by the architect on mai
 - D14 (2026-12-25): our pilot flies the first entries with a script outside both repositories | why: the pilot must not come here, and its own repository stays unchanged | tasks: T11
 - D15 (2026-12-25): team names are 1 to 40 letters, digits, spaces, dots, hyphens or underscores | why: names from strangers must not put links or images into our table | tasks: T6, T7
 - D16 (2026-12-25): the replays on a public web page are not in this list | why: not needed for the first version; it can follow, now that the repository is public | tasks: none
+- D17 (2026-12-25): images are drawn as in the source at the merge of its eighth batch: two processes draw beside the physics, an image goes out once it is 67 ms old and finished, and with 3 unfinished images the next one is skipped | why: the physics must never wait for a picture; a slow computer then sends fewer pictures | tasks: T3
+- D18 (2026-12-25): a race line warns when more than 10% of the images were skipped, and the result file holds the share, but the check does not refuse it | why: fewer images only make the race harder, so nobody gains by it; the specification refuses lateness only | tasks: T6, T7
