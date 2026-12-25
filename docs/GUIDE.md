@@ -1,6 +1,6 @@
 # Guide
 
-With this guide you can write a program that flies in `gate-race`. You do not need to read the code of the simulator. This guide describes version 0.1.0.
+With this guide you can write a program that flies in `gate-race`. You do not need to read the code of the simulator. This guide describes version 0.2.0.
 
 Contents: [Install](#1-install) · [First race](#2-first-race) · [The command](#3-the-command) · [Start and end](#4-how-a-race-starts-and-ends) · [Axes](#5-axes-and-units) · [Network](#6-network) · [Messages](#7-messages) · [Images](#8-images) · [Camera](#9-camera) · [Drone](#10-the-drone) · [Sensor errors](#11-sensor-errors) · [Gates and hits](#12-gates-passing-and-hits) · [Tracks](#13-tracks) · [The view](#14-the-view) · [Results](#15-results) · [What the check does not prove](#16-what-the-check-does-not-prove)
 
@@ -273,13 +273,17 @@ v = 320 * y / z + 180
 
 ## 10. The drone
 
-A quadrotor of about 0.5 kg, simulated with [RotorPy](https://github.com/spencerfolk/rotorpy) (its Hummingbird model) at 120 steps a second. There is no wind.
+A 5-inch racing drone of 0.87 kg, simulated with [RotorPy](https://github.com/spencerfolk/rotorpy) at 120 steps a second. Its numbers come from public measurements of real racing drones; [PHYSICS.md](PHYSICS.md) shows how near it is to real flights. There is no wind.
 
 **Thrust scale.** Thrust is linear: `thrust` x maximum thrust. Full thrust (1.0) is **4 times the weight** of the nominal drone, about 39 m/s². So about **0.25 holds the drone** in the air.
 
 **Each seed changes mass, thrust and drag**, each by its own random factor between 0.9 and 1.1 (up to 10%). So full thrust gives about 32 to 48 m/s², and the hover value is between about 0.20 and 0.31. Your program should learn it in flight (see the example).
 
-The drone does not reach the wanted body rates at once. It needs a short time, and the rotor speeds have a limit.
+**Delay.** A command reaches the flight controller one physics step (8 ms) after it arrives. The rotors then need time: thrust follows with a lag of 0.04 s. A wanted roll or pitch rate is reached after about 0.05 s, a yaw rate after about 0.12 s.
+
+**Battery.** The voltage falls while the rotors work hard, and full thrust falls with it. At full thrust it goes from 4.0 to 3.7 times the weight in 0.1 s, and to 3.5 after 10 s. Below the limit, the same `thrust` value gives the same thrust, whatever the voltage is. The simulator sends no battery value.
+
+**Drag** grows with speed and with rotor speed. When the drone climbs fast, it loses thrust. When it flies fast and level, it gains some.
 
 ## 11. Sensor errors
 
@@ -365,6 +369,16 @@ The page draws its own picture (ground, trees, gate posts). Your program never g
 
 It shows the drone, the gates, the time, the gates passed and the speed. There are three cameras: behind the drone, on board and free (drag to turn, wheel to zoom).
 
+**Quality.** The view starts with medium quality, or with low if the browser has no graphics chip to use. Your browser keeps your choice.
+
+| quality | what you see | for |
+| --- | --- | --- |
+| low | simple trees, plain grass, one pixel per point | slow computers |
+| medium | grass, leafy trees, clouds | most laptops |
+| high | more grass, finer leaves and shadows, full resolution | a good graphics chip |
+
+If you did not choose, and a race runs below 25 pictures a second for 4 s, the view changes to low by itself. The quality changes nothing in the race or in the images that your program gets. But a computer that is too busy can make the simulator late: then take a lower quality or `--no-view`.
+
 **Running race** (`gate-race`):
 
 | button | key | effect |
@@ -373,12 +387,13 @@ It shows the drone, the gates, the time, the gates passed and the speed. There a
 | Start (menu) | Enter | start the race or the series |
 | Restart | R | without `--out`: fly this race again. With `--out`: begin again at race 1. After a series: fly all again |
 | Camera | C | change the camera |
+| Quality (menu and race) | G | change between low, medium and high |
 | Exit (in a race) | Esc | back to the menu; the series is given up |
 | Exit (in the menu) | Q | end the program |
 
 After a series the result is written at once, and the page stays open until you end it. A restart makes a silence of at least 3 s, so your program sees a race end. If you close the page, the race goes on.
 
-**Stored result** (`gate-race view FILE`): choose a race (keys 1 to 9, and 0 for race 10), then Start or Pause (Space), Restart (R), Camera (C), Exit (Esc). Q ends the program. It flies the recorded commands again, so the file should be from your version of the simulator.
+**Stored result** (`gate-race view FILE`): choose a race (keys 1 to 9, and 0 for race 10), then Start or Pause (Space), Restart (R), Camera (C), Quality (G), Exit (Esc). Q ends the program. It flies the recorded commands again, so the file should be from your version of the simulator.
 
 ## 15. Results
 

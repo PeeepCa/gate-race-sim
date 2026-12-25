@@ -1,6 +1,6 @@
 # gate-race-sim
 
-A simulator for drones that race through gates by themselves. Your program gets camera images and motion data over the network (MAVLink 2 and JPEG over UDP) and sends back thrust and body rates. You watch the flight in 3D in your browser. You can train on three tracks of different difficulty, and send your result to a public table.
+A simulator for drones that race through gates by themselves. Your program gets camera images and motion data over the network (MAVLink 2 and JPEG over UDP) and sends back thrust and body rates. The drone flies with numbers [measured on real racing drones](docs/PHYSICS.md). You watch the flight in 3D in your browser, in low, medium or high quality. You can train on three tracks of different difficulty, and send your result to a public table.
 
 ![The view: the drone behind the next gate, with more gates ahead](docs/view.jpg)
 
@@ -35,20 +35,21 @@ Everything you need to write your program is in the **[guide](docs/GUIDE.md)**.
 
 The table of checked results is in [results/README.md](results/README.md). To add your team, see [send a result](docs/GUIDE.md#15-results).
 
-Our own measurement: our camera autopilot (not included here), at 8 m/s, on a 4-core computer, 10 races per track.
+Our own measurement with version 0.2.0: our camera autopilot (not included here), at 8 m/s, on a 4-core computer, 10 races per track.
 
 | track | finished | mean time of finished races |
 | --- | --- | --- |
-| easy | 10 of 10 | 14.6 s |
-| medium | 10 of 10 | 17.8 s |
+| easy | 10 of 10 | 13.3 s |
+| medium | 10 of 10 | 16.7 s |
 | hard | 0 of 10 | - |
 
-On `hard` it passed 2 of 12 gates in nine races and 3 in one race. The likely reason: after a sharp turn, the third gate is at the edge of the camera's view or outside it. The track can be flown: a simple test pilot that knows its exact position finishes it.
+On `hard` it passed 2 of 12 gates in every race. The likely reason: after a sharp turn, the third gate is at the edge of the camera's view or outside it. The track can be flown: a simple test pilot that knows its exact position finishes it.
 
 ## Present limits
 
 - Tried by hand only on Linux x86-64.
 - macOS and Windows: checked automatically on GitHub: installation, a stored result and one race; not tried by hand.
+- The medium and high quality of the view were tried only without a graphics chip. We do not know their speed on real ones.
 - The example program flies only the one-gate practice track.
 - The pilot's camera images are simple: gates before a patterned background.
 - One drone in a race; you cannot fly by hand.

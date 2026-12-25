@@ -16,6 +16,7 @@ gate_race/cli.py       the command gate-race
 examples/              client for other teams
 results/               checked results and table
 docs/GUIDE.md          interface guide
+docs/PHYSICS.md        physics: sources, errors
 ```
 
 ## Core components
