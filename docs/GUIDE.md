@@ -8,7 +8,7 @@ Contents: [Install](#1-install) · [First race](#2-first-race) · [The command](
 
 Tried by hand: Linux x86-64 only.
 
-macOS and Windows: checked automatically on GitHub: installation, a stored result and one race; not tried by hand
+macOS and Windows: checked automatically on GitHub: installation, a stored result and one race; not tried by hand.
 
 You need [uv](https://docs.astral.sh/uv/) and [Git](https://git-scm.com/) on Linux, macOS or Windows. The simulator needs Python 3.10 or newer.
 

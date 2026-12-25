@@ -43,12 +43,12 @@ Our own measurement: our camera autopilot (not included here), at 8 m/s, on a 4-
 | medium | 10 of 10 | 17.8 s |
 | hard | 0 of 10 | - |
 
-On `hard` it passed 2 of 12 gates in nine races and 3 in one race. The reason: after a sharp turn, the third gate is outside the camera's view. The track can be flown: a simple test pilot that knows its exact position finishes it.
+On `hard` it passed 2 of 12 gates in nine races and 3 in one race. The likely reason: after a sharp turn, the third gate is at the edge of the camera's view or outside it. The track can be flown: a simple test pilot that knows its exact position finishes it.
 
 ## Present limits
 
 - Tried by hand only on Linux x86-64.
-- macOS and Windows: checked automatically on GitHub: installation, a stored result and one race; not tried by hand
+- macOS and Windows: checked automatically on GitHub: installation, a stored result and one race; not tried by hand.
 - The example program flies only the one-gate practice track.
 - The pilot's camera images are simple: gates before a patterned background.
 - One drone in a race; you cannot fly by hand.
