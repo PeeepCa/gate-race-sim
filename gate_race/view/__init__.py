@@ -293,11 +293,14 @@ class Live:
 
     def wanted(self):
         """False once a button ends the race. Does not wait."""
-        while not (self._asked or self._gone) and self._pipe.poll():
-            control = self._receive()
-            # A race goes on without its view, and Start has nothing to start in it.
-            if not self._gone and control[0] != "start":
-                self._asked = control
+        try:
+            while not (self._asked or self._gone) and self._pipe.poll():
+                control = self._receive()
+                # A race goes on without its view, and Start has nothing to start in it.
+                if not self._gone and control[0] != "start":
+                    self._asked = control
+        except OSError:  # poll() on Windows, once the web process is dead
+            self._gone = True
         return not self._asked
 
     def take(self):

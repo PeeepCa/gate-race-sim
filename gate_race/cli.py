@@ -99,7 +99,7 @@ def _series(args, name, course, host, live=None):
     """
     print(f"sending to {host}: telemetry to port {args.mavlink_port}, images to port "
           f"{args.vision_port}; waiting for the first command", flush=True)
-    races, seed, last = [], 0, None
+    races, seed, last, then = [], 0, None, None
     while seed < args.seeds:
         view = {}
         if live:
@@ -108,12 +108,15 @@ def _series(args, name, course, host, live=None):
                                "seed": seed, "last": last})
         race = server.race(course, seed, host, args.mavlink_port, args.vision_port, **view)
         if live and (asked := live.take()):
-            if asked[0] != "restart":
+            if race and seed == args.seeds - 1:  # the series is complete: it is kept
+                then = asked[0]
+            elif asked[0] != "restart":
                 return asked[0]
-            last = None
-            if args.out is not None:  # or the good races of a result could be kept
-                races, seed = [], 0
-            continue
+            else:
+                last = None
+                if args.out is not None:  # or the good races of a result could be kept
+                    races, seed = [], 0
+                continue
         races.append({"seed": seed, **race, "sha256": checksum(race["commands"])})
         last = {"race": seed + 1, "reason": race["reason"], "time": race["time"]}
         print(f"race {seed + 1}/{args.seeds} (seed {seed}): {race['reason']}, "
@@ -134,6 +137,9 @@ def _series(args, name, course, host, live=None):
         live.tell("series", {"finished": len(finished), "races": args.seeds,
                              "average": sum(finished) / len(finished) if finished else None,
                              "written": None if args.out is None else str(args.out)})
+    if then == "restart":
+        return _series(args, name, course, host, live)
+    return then
 
 
 def _scene(course):

@@ -1,5 +1,6 @@
 """The view of a running race: the web server, the command and the page in a real browser."""
 
+import argparse
 import http.client
 import json
 import socket
@@ -16,7 +17,7 @@ from test_view import FALL, ask, page_key
 from test_view_page import WAIT, browser, clean  # noqa: F401  (browser is a fixture)
 from udp_client import free_port
 
-from gate_race import server, track_file
+from gate_race import cli, server, track_file
 from gate_race.replay import replay
 from gate_race.view import Live, make_live_server, make_server
 from gate_race.verify import checksum
@@ -187,6 +188,44 @@ def test_a_dead_web_process_holds_nothing_up():
         assert live.control() == ("exit", None)
     finally:
         live.close()
+
+
+def test_a_broken_pipe_means_the_view_is_gone():
+    class Pipe:  # on Windows, once the web process is dead
+        def poll(self):
+            raise BrokenPipeError
+
+    live = Live.__new__(Live)
+    live._pipe, live._asked, live._gone = Pipe(), None, False
+    assert live.wanted() and live.wanted()  # the race goes on
+    assert live.control() == ("exit", None)
+
+
+@pytest.mark.parametrize("control", ["exit", "menu", "restart"])
+def test_a_complete_series_is_kept(control, tmp_path, monkeypatch):
+    _, course = track_file.load(PRACTICE)
+    out, written = tmp_path / "r.json", []
+    race = {"reason": "ground hit", "gates": 0, "time": 1.0, "late": 0.0, "skipped": 0.0,
+            "commands": FALL}
+    monkeypatch.setattr(server, "race", lambda *args, **kwargs: dict(race))
+
+    class Stub:  # the control comes in the silence after the last race, once
+        takes = 0
+
+        def tell(self, kind, data):
+            if kind == "series":
+                written.append(out.exists())
+
+        def take(self):
+            self.takes += 1
+            return (control, None) if self.takes == 2 else None
+
+    args = argparse.Namespace(seeds=2, out=out, team="us", mavlink_port=1, vision_port=2)
+    then = cli._series(args, "practice.json", course, "127.0.0.1", Stub())
+    assert [race["seed"] for race in json.loads(out.read_text())["races"]] == [0, 1]
+    # Restart begins a new series, which runs to its end.
+    assert then == (None if control == "restart" else control)
+    assert written == [True] * (2 if control == "restart" else 1)
 
 
 # ---- The command ----
