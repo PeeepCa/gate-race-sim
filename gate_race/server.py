@@ -104,11 +104,14 @@ def _end(event, tracker, sim_time, limit):
     return "time limit" if sim_time >= limit else None
 
 
-def race(course, seed, host="127.0.0.1", mavlink_port=14550, vision_port=5600):
+def race(course, seed, host="127.0.0.1", mavlink_port=14550, vision_port=5600, live=None):
     """Serve one race, which the drone starts with the first command.
 
     Returns reason, gates passed, time of flight in s, the largest lateness in s, the share
     of images skipped and the commands as [step, thrust, roll, pitch, yaw rate] (D6).
+
+    A view gets the drone by `live.state(...)`; once `live.wanted()` is False the race ends
+    early and None is returned.
     """
     cv2.setNumThreads(1)
     drone = link(seed, course)
@@ -135,6 +138,8 @@ def race(course, seed, host="127.0.0.1", mavlink_port=14550, vision_port=5600):
             wait = start + (steps + 1) * DT - time.perf_counter()
             late = max(late, -wait)
             time.sleep(max(0.0, wait))
+            if live and not live.wanted():
+                break
             steps += 1
             if received := _receive(telemetry):
                 command = received
@@ -161,6 +166,8 @@ def race(course, seed, host="127.0.0.1", mavlink_port=14550, vision_port=5600):
                     mavlink.MAV_TYPE_QUADROTOR, mavlink.MAV_AUTOPILOT_GENERIC, 0, 0, 0
                 )
             _send_telemetry(telemetry.mav, sensed)
+            if live and not reason and steps % FRAME_STEPS == 0:
+                live.state(obs, tracker.next_gate)
             while pending and steps - pending[0][0] >= IMAGE_DELAY and pending[0][1].done():
                 shown, drawing = pending.popleft()
                 for packet in split_frame(drawing.result(), frames, round(shown * DT * 1e9)):
@@ -168,7 +175,11 @@ def race(course, seed, host="127.0.0.1", mavlink_port=14550, vision_port=5600):
                 frames += 1
     telemetry.socket.close()
     vision.close()
+    if live and reason:
+        live.state(obs, tracker.next_gate, reason, late)
     time.sleep(SILENCE)
+    if not reason:
+        return None
     return {
         "reason": reason,
         "gates": tracker.next_gate,

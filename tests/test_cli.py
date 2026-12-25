@@ -65,7 +65,7 @@ def checksum(commands):
 ])
 def test_bad_option(options, message, tmp_path):
     result = subprocess.run(
-        ["gate-race", *options], cwd=tmp_path, capture_output=True, text=True, timeout=30
+        ["gate-race", "--no-view", *options], cwd=tmp_path, capture_output=True, text=True, timeout=30
     )
     assert result.returncode == 2
     assert message in result.stderr and "Traceback" not in result.stderr
@@ -78,7 +78,7 @@ def start(track, out, seeds):
     client.bind(("127.0.0.1", 0))
     client.settimeout(0.01)
     proc = subprocess.Popen(
-        ["gate-race", "--track", track, "--seeds", str(seeds), "--team", "Team 1.a_b-c",
+        ["gate-race", "--no-view", "--track", track, "--seeds", str(seeds), "--team", "Team 1.a_b-c",
          "--out", str(out), "--mavlink-port", str(client.getsockname()[1]),
          "--vision-port", str(free_port())],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
@@ -164,7 +164,7 @@ def test_warnings(late, skipped, warned, track, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(server, "race", race)
     out = tmp_path / "r.json"
     monkeypatch.setattr(sys, "argv", [
-        "gate-race", "--track", track, "--team", "us", "--out", str(out)])
+        "gate-race", "--no-view", "--track", track, "--team", "us", "--out", str(out)])
     cli.main()
     lines = capsys.readouterr().out.splitlines()
     warnings = [line for line in lines if line.startswith("warning")]
