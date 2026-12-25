@@ -1,5 +1,4 @@
 import argparse
-import hashlib
 import json
 import multiprocessing
 import re
@@ -9,6 +8,8 @@ import sys
 from pathlib import Path
 
 from gate_race import VERSION, server, track_file
+from gate_race.table import table
+from gate_race.verify import TEAM, checksum, verify
 
 # Ctrl-C reaches the drawing processes too; they import this module, and only the server
 # is to answer, or each of them prints a traceback.
@@ -16,13 +17,14 @@ if multiprocessing.current_process().name != "MainProcess":
     signal.signal(signal.SIGINT, signal.SIG_IGN)
 
 
-def checksum(commands):
-    """SHA-256 of one race's commands in a result file (D7)."""
-    return hashlib.sha256(json.dumps(commands, separators=(",", ":")).encode()).hexdigest()
-
-
 def main():
-    parser = argparse.ArgumentParser(prog="gate-race", description="A small drone gate-race simulator.")
+    for name, run, what in ("verify", verify, "FILE"), ("table", table, "FOLDER"):
+        if sys.argv[1:2] == [name]:
+            parser = argparse.ArgumentParser(prog=f"gate-race {name}", description=run.__doc__)
+            parser.add_argument("path", type=Path, metavar=what)
+            sys.exit(run(parser.parse_args(sys.argv[2:]).path))
+    parser = argparse.ArgumentParser(prog="gate-race", description="A small drone gate-race simulator.",
+                                     epilog="also: gate-race verify FILE, gate-race table FOLDER")
     parser.add_argument("--version", action="version", version=VERSION)
     parser.add_argument("--track", help="easy, medium, hard or a track file")
     parser.add_argument("--seeds", type=int, default=1, metavar="N",
@@ -45,7 +47,7 @@ def _race(parser, args):
             parser.error(f"{option} must be from 1 to 65535")
     if (args.out is None) != (args.team is None):
         parser.error("--out needs --team" if args.team is None else "--team needs --out")
-    if args.team is not None and not re.fullmatch(r"[A-Za-z0-9 ._-]{1,40}", args.team):
+    if args.team is not None and not re.fullmatch(TEAM, args.team):
         parser.error("a team name is 1 to 40 letters, digits, spaces, dots, hyphens or underscores")
     if args.out is not None:
         if not args.out.parent.is_dir():
