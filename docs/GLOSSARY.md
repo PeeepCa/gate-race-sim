@@ -12,3 +12,8 @@ One line per project term, so agents and humans use the same words:
 - view: the local web page that shows the race in 3D
 - practice track: the one-gate track that the example program can finish
 - source: the autopilot's repository, from which the first files are copied
+- seed: the number of a race; it sets mass, thrust, drag, sensor errors and the background
+- race: one flight, from the first command to finished, a hit or 120 s
+- series: the races of seeds 0 to N-1, flown one after another
+- telemetry time: the clock of messages and images; it starts before the first command
+- step: one physics step of 1/120 s
