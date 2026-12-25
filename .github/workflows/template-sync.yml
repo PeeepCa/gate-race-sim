@@ -1,0 +1,37 @@
+name: template-sync
+
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    if: github.repository != 'PeeepCa/claude-factory-template'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Sync template-owned files and open a PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ ! -f .factory/TEMPLATE ] || { echo "not scaffolded yet"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          out=$(bash scripts/sync-template.sh)
+          echo "$out"
+          case $out in template-sync/*) ;; *) exit 0 ;; esac
+          if git ls-remote --exit-code origin "refs/heads/$out" >/dev/null; then
+            echo "$out already pushed; its PR is still open"
+            exit 0
+          fi
+          git push -u origin "$out"
+          gh api "repos/${{ github.repository }}/pulls" \
+            -f title="Sync from factory template" -f head="$out" -f base=main \
+            -f body="Template-owned files (scripts/, .claude/, docs/PROGRAM.md) updated from PeeepCa/claude-factory-template. Local edits to those files are overwritten, so review the diff."
