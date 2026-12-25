@@ -35,11 +35,15 @@ p { margin: 4px 0 8px; }
 #done.live { top: 17%; white-space: pre-line; overflow-wrap: anywhere; font-size: clamp(20px, 4vw, 32px); }
 #round { margin-left: auto; font-size: 14px; text-align: right; }
 #list button[aria-pressed=true] { background: var(--ink); color: #fff; }
+#quality2 { background: #e7eef0; margin-left: auto; }
+#foot button { white-space: nowrap; flex: none; }
+#lens { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, #0000 62%, #0a141a55); }
 [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <canvas id="c" aria-label="3D view of the race"></canvas>
+<div id="lens" hidden></div>
 <div id="hud" hidden>
   <div><b id="t">0.00</b><span>seconds</span></div>
   <div><b id="g">0/0</b><span>gates</span></div>
@@ -51,6 +55,7 @@ p { margin: 4px 0 8px; }
   <button id="play" class="main">Start</button>
   <button id="again">Restart</button>
   <button id="cam">Camera: chase</button>
+  <button id="quality">Quality</button>
   <button id="exit">Exit</button>
 </div>
 <div id="menu">
@@ -58,7 +63,7 @@ p { margin: 4px 0 8px; }
     <h1 id="title">Gate race</h1>
     <p id="note">Loading...</p>
     <div id="list"></div>
-    <div id="foot"><span id="keys">Keys: 1 to 9 and 0 choose a race, Q ends the program.</span><button id="quit">Exit</button><button id="start" class="main" hidden>Start</button></div>
+    <div id="foot"><span id="keys">Keys: 1 to 9 and 0 choose a race, G quality, Q ends the program.</span><button id="quality2">Quality</button><button id="quit">Exit</button><button id="start" class="main" hidden>Start</button></div>
   </div>
 </div>
 <div id="ended" hidden>The program has ended. You can close this page.</div>
@@ -75,22 +80,22 @@ const point = (n, e, d) => new T.Vector3(e, -d, -n);
 const material = (color, more) => new T.MeshStandardMaterial({color, roughness: .8, ...more});
 
 const renderer = new T.WebGLRenderer({canvas: $('c'), antialias: true});
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFSoftShadowMap;
 const scene = new T.Scene(), sky = new T.Color('#a9dcef');
 scene.background = sky;
 scene.fog = new T.Fog(sky, 60, 240);
 const camera = new T.PerspectiveCamera(62, 1, .05, 600);
-scene.add(new T.HemisphereLight('#e6f6ff', '#6f8f55', 1.7));
+const daylight = new T.HemisphereLight('#e6f6ff', '#6f8f55', 1.7);
+scene.add(daylight);
 const sun = new T.DirectionalLight('#fff1d2', 2.6);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, {left: -28, right: 28, top: 28, bottom: -28, far: 120});
 sun.shadow.bias = -.0006;
 scene.add(sun, sun.target);
 
-// Field with mown stripes
+// Field with mown stripes, for low quality
+let stripes;
 {
   const picture = document.createElement('canvas');
   picture.width = picture.height = 256;
@@ -111,17 +116,19 @@ scene.add(sun, sun.target);
   const field = new T.Mesh(new T.PlaneGeometry(800, 800), material('#fff', {map: grass, roughness: 1}));
   field.rotation.x = -Math.PI / 2;
   field.receiveShadow = true;
+  stripes = field;
   scene.add(field);
 }
 
 // Drone, true size: 28 cm wide
-const drone = new T.Group(), props = [];
+const drone = new T.Group(), plain = new T.Group(), props = [];
+drone.add(plain);
 {
   const add = (shape, look, x, y, z) => {
     const part = new T.Mesh(shape, look);
     part.position.set(x, y, z);
     part.castShadow = true;
-    drone.add(part);
+    plain.add(part);
     return part;
   };
   const dark = material('#1c2428'), hot = material('#e8432e', {roughness: .4});
@@ -141,21 +148,479 @@ const drone = new T.Group(), props = [];
 }
 scene.add(drone);
 
+// ---- The meadow of medium and high quality. Every surface is made here in code, no pictures from files. ----
+
+const LEVELS = {
+  low: {name: 'low', ratio: 1, shadow: 1024},
+  medium: {name: 'medium', ratio: 1.25, shadow: 2048, meadow: true, tufts: 26000, reach: 17, cards: 130},
+  high: {name: 'high', ratio: 2, shadow: 4096, meadow: true, tufts: 110000, reach: 30, cards: 420},
+};
+let level = LEVELS.low;
+const SUN = new T.Vector3(30, 27, 17);
+const wind = {value: 0}, middle = {value: new T.Vector2()};
+const HAZE = new T.Color('#c4d6df');
+
+const NOISE = `
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3. - 2. * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+float fbm(vec2 p) {
+  float sum = 0., part = .5;
+  for (int i = 0; i < 5; i++) { sum += part * noise(p); p = p * 2.03 + 17.; part *= .5; }
+  return sum;
+}
+// Colour of the grass at a place: lush, dry and mossy areas
+vec3 grassColor(vec2 p) {
+  float large = fbm(p * .045), small = fbm(p * .5 + 40.);
+  vec3 color = mix(vec3(.075, .13, .022), vec3(.17, .21, .045), smoothstep(.3, .7, large));
+  return mix(color, vec3(.27, .24, .09), smoothstep(.5, .85, small) * .55) * (.8 + .4 * small);
+}`;
+
+// A picture drawn once, as a repeating texture
+function picture(size, draw, more) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  draw(canvas.getContext('2d'), size);
+  const texture = new T.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = T.RepeatWrapping;
+  texture.anisotropy = 8;
+  return Object.assign(texture, more);
+}
+const COLOR = {colorSpace: T.SRGBColorSpace};
+
+// Changes the shader of a standard material: pairs of what to replace and by what.
+function altered(look, ...changes) {
+  look.onBeforeCompile = shader => {
+    shader.uniforms.wind = wind;
+    shader.uniforms.middle = middle;
+    for (const [where, from, to] of changes) shader[where] = shader[where].replace(from, to);
+  };
+  look.customProgramCacheKey = () => changes.join();
+  return look;
+}
+// Both sides of a leaf or a blade are lit as given by its normal.
+const BOTH_SIDES = ['fragmentShader', '#include <normal_fragment_begin>',
+                    T.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0')];
+
+const skyDome = new T.Mesh(new T.SphereGeometry(560, 48, 32), new T.ShaderMaterial({
+  side: T.BackSide, depthWrite: false, fog: false,
+  uniforms: {sun: {value: SUN.clone().normalize()}, haze: {value: HAZE}, wind},
+  vertexShader: `varying vec3 way;
+    void main() { way = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+  fragmentShader: `varying vec3 way; uniform vec3 sun, haze; uniform float wind;` + NOISE + `
+    void main() {
+      vec3 d = normalize(way);
+      float up = max(d.y, 0.), near = max(dot(d, sun), 0.);
+      vec3 color = mix(haze, vec3(.1, .27, .66), pow(up, .5));
+      color += vec3(1., .78, .5) * (pow(near, 6.) * .12 + pow(near, 90.) * .35);
+      vec2 p = d.xz / (d.y + .16) * 1.15 + wind * .004;
+      float cloud = smoothstep(.47, .78, fbm(p * 1.3 + 3.));
+      float shade = smoothstep(.35, .85, fbm(p * 1.3 + 3. + sun.xz * .22));
+      vec3 white = mix(vec3(1.25, 1.2, 1.12), vec3(.5, .56, .65), shade * .75);
+      color = mix(color, white, cloud * .88 * smoothstep(.02, .3, d.y));
+      color += vec3(9., 8., 6.5) * smoothstep(.9994, .9998, near) * (1. - cloud);
+      color = mix(color, vec3(.09, .12, .04), smoothstep(0., -.06, d.y));
+      gl_FragColor = vec4(color, 1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+}));
+skyDome.frustumCulled = false;
+skyDome.renderOrder = -1;
+
+// The ground: flat around the course, as in the physics, with hills far away
+const soil = altered(new T.MeshStandardMaterial({roughness: 1, envMapIntensity: .5, bumpScale: 2.5,
+  bumpMap: picture(512, (pen, size) => {
+    pen.fillStyle = '#777';
+    pen.fillRect(0, 0, size, size);
+    for (let i = 0; i < 26000; i++) {
+      const light = Math.random() * 255 | 0;
+      pen.strokeStyle = `rgba(${light},${light},${light},.35)`;
+      const x = Math.random() * size, y = Math.random() * size;
+      pen.beginPath();
+      pen.moveTo(x, y);
+      pen.lineTo(x + Math.random() * 10 - 5, y + Math.random() * 10 - 5);
+      pen.stroke();
+    }
+  })}),
+  ['vertexShader', '#include <common>', '#include <common>\nvarying vec3 place;'],
+  ['vertexShader', '#include <begin_vertex>', '#include <begin_vertex>\nplace = position;'],
+  ['fragmentShader', '#include <common>', '#include <common>\nvarying vec3 place;' + NOISE],
+  ['fragmentShader', '#include <map_fragment>', `
+    float far = smoothstep(4., 40., vViewPosition.z), grain = noise(place.xz * 23.) * .5 + noise(place.xz * 7.) * .5;
+    diffuseColor.rgb = grassColor(place.xz) * mix(.45 + .7 * grain, 1.12, far);`]);
+
+function ground(points) {
+  const box = new T.Box3().setFromPoints(points).expandByScalar(75), center = box.getCenter(new T.Vector3());
+  const shape = new T.PlaneGeometry(1000, 1000, 140, 140).rotateX(-Math.PI / 2).translate(center.x, 0, center.z);
+  const spot = new T.Vector3(), place = shape.attributes.position;
+  shape.setAttribute('uv', new T.BufferAttribute(new Float32Array(place.array.length / 3 * 2), 2));
+  for (let i = 0; i < place.count; i++) {
+    spot.set(place.getX(i), 0, place.getZ(i));
+    const rise = T.MathUtils.smoothstep(box.distanceToPoint(spot.setY(center.y)), 0, 190);
+    place.setY(i, rise * (15 + 9 * Math.sin(spot.x * .021 + 1) + 8 * Math.sin(spot.z * .017) + 5 * Math.sin((spot.x + spot.z) * .043)));
+    shape.attributes.uv.setXY(i, spot.x / 3, spot.z / 3);
+  }
+  shape.computeVertexNormals();
+  const land = new T.Mesh(shape, soil);
+  land.receiveShadow = true;
+  return land;
+}
+
+// Grass: tufts that move along with the camera; each keeps its place in the world until it is out of reach.
+const blades = altered(new T.MeshStandardMaterial({side: T.DoubleSide, roughness: .75, envMapIntensity: .6}),
+  BOTH_SIDES,
+  ['vertexShader', '#include <common>', `#include <common>
+    attribute vec4 tuft; uniform float wind; uniform vec2 middle; varying vec2 root; varying float tip;` + NOISE],
+  ['vertexShader', '#include <beginnormal_vertex>', 'vec3 objectNormal = normalize(vec3(normal.x * .5, 1., normal.z * .5));'],
+  ['vertexShader', '#include <begin_vertex>', `
+    float size = SIZE;
+    root = middle + mod(tuft.xy * size - middle + size * .5, size) - size * .5;
+    vec2 away = root - middle;
+    float high = position.y / .2, tall = (.55 + .9 * noise(root * .35)) * tuft.w * (1. - smoothstep(.36, .5, length(away) / size));
+    float a = tuft.z, gust = noise(root * .12 + wind * vec2(.9, .5)) - .35;
+    vec3 transformed = vec3(position.x * cos(a) - position.z * sin(a), position.y * tall, position.x * sin(a) + position.z * cos(a));
+    transformed.xz += high * high * tall * (gust * vec2(.09, .05) + .012 * sin(wind * 5. + root.x * 3.));
+    transformed.xz += root;
+    tip = high;`],
+  ['fragmentShader', '#include <common>', '#include <common>\nvarying vec2 root; varying float tip;' + NOISE],
+  ['fragmentShader', '#include <map_fragment>',
+   'diffuseColor.rgb = grassColor(root) * mix(.42, 1.75, tip) * (.8 + .4 * hash(floor(root * 50.)));']);
+
+function lawn({tufts, reach}) {
+  const shape = new T.InstancedBufferGeometry(), spots = [], ways = [], corners = [];
+  for (let i = 0; i < 6; i++) {
+    const a = i * 2.4 + Math.random(), r = .02 + .07 * Math.random(), w = .007 + .005 * Math.random();
+    const x = Math.cos(a * 1.7) * r, z = Math.sin(a * 1.7) * r, h = .12 + .1 * Math.random(), lean = .02 + .07 * Math.random();
+    const c = Math.cos(a), s = Math.sin(a), first = spots.length / 3;
+    for (const [side, up, out] of [[-1, 0, 0], [1, 0, 0], [-.8, .5, .3], [.8, .5, .3], [0, 1, 1]]) {
+      spots.push(x + c * w * side - s * lean * out, h * up, z + s * w * side + c * lean * out);
+      ways.push(-s + c * side * .6, 0, c + s * side * .6);
+    }
+    corners.push(...[0, 1, 2, 2, 1, 3, 2, 3, 4].map(corner => corner + first));
+  }
+  shape.setAttribute('position', new T.Float32BufferAttribute(spots, 3));
+  shape.setAttribute('normal', new T.Float32BufferAttribute(ways, 3));
+  shape.setIndex(corners);
+  const places = new Float32Array(tufts * 4).map((_, i) => [Math.random(), Math.random(), Math.random() * 6.283, .7 + Math.random() * .6][i % 4]);
+  shape.setAttribute('tuft', new T.InstancedBufferAttribute(places, 4));
+  blades.defines = {STANDARD: '', SIZE: (reach * 2).toFixed(1)};
+  blades.needsUpdate = true;
+  const grass = new T.Mesh(shape, blades);
+  grass.frustumCulled = false;
+  grass.receiveShadow = true;
+  return grass;
+}
+
+// Trees: a bent trunk with branches, and clouds of small cards with leaves
+const bark = new T.MeshStandardMaterial({roughness: 1, envMapIntensity: .5, bumpScale: 3, ...(() => {
+  const lines = (dark, light) => (pen, size) => {
+    pen.fillStyle = dark;
+    pen.fillRect(0, 0, size, size);
+    for (let i = 0; i < 900; i++) {
+      pen.strokeStyle = i % 2 ? light : '#0003';
+      pen.lineWidth = 1 + Math.random() * 3;
+      const x = Math.random() * size, y = Math.random() * size;
+      pen.beginPath();
+      pen.moveTo(x, y);
+      pen.quadraticCurveTo(x + Math.random() * 12 - 6, y + 20, x + Math.random() * 8 - 4, y + 25 + Math.random() * 50);
+      pen.stroke();
+    }
+  };
+  return {map: picture(256, lines('#574636', '#8b775d55'), COLOR), bumpMap: picture(256, lines('#555', '#fff5'))};
+})()});
+const leaves = altered(new T.MeshStandardMaterial({side: T.DoubleSide, color: '#c6caa6', roughness: .95, alphaTest: .42, vertexColors: true, envMapIntensity: 1.7,
+  map: picture(512, (pen, size) => {
+    for (let i = 0; i < 150; i++) {
+      const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * size * .41, long = 24 + Math.random() * 20;
+      pen.save();
+      pen.translate(size / 2 + Math.cos(a) * r, size / 2 + Math.sin(a) * r);
+      pen.rotate(Math.random() * 6.283);
+      pen.fillStyle = `hsl(${78 + Math.random() * 22} ${38 + Math.random() * 16}% ${30 + Math.random() * 22}%)`;
+      pen.beginPath();
+      pen.moveTo(-long, 0);
+      pen.quadraticCurveTo(-long * .1, -long * .62, long, 0);
+      pen.quadraticCurveTo(-long * .1, long * .62, -long, 0);
+      pen.fill();
+      pen.strokeStyle = '#d6e0a033';
+      pen.lineWidth = 2;
+      pen.beginPath();
+      pen.moveTo(-long, 0);
+      pen.lineTo(long, 0);
+      pen.stroke();
+      pen.restore();
+    }
+  }, COLOR)}),
+  BOTH_SIDES,
+  ['vertexShader', '#include <common>', '#include <common>\nuniform float wind;'],
+  ['vertexShader', '#include <begin_vertex>', `#include <begin_vertex>
+    float sway = instanceMatrix[3].x + position.y;
+    transformed += .035 * vec3(sin(wind * 1.7 + sway), .5 * sin(wind * 2.3 + position.x * 3.), cos(wind * 1.3 + sway));`]);
+
+// Three shapes of tree for a level, about 7 m high: [trunk, leaves]
+const kinds = {};
+function trees({name, cards}) {
+  return kinds[name] ||= [1, 2, 3].map(kind => {
+    let seed = kind * 7919;
+    const random = () => (seed = (seed * 16807 + 7) % 2147483647) / 2147483647;
+    const wood = {position: [], normal: [], uv: [], index: []}, green = {position: [], normal: [], uv: [], color: [], index: []};
+    const grow = shape => {
+      const first = wood.position.length / 3;
+      for (const part of ['position', 'normal', 'uv']) wood[part].push(...shape.attributes[part].array);
+      wood.index.push(...Array.from(shape.index.array, i => i + first));
+    };
+    const branch = (from, to, thick, thin) => {
+      const shape = new T.CylinderGeometry(thin, thick, from.distanceTo(to), 7, 1, true);
+      shape.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), to.clone().sub(from).normalize()));
+      grow(shape.translate(...from.clone().add(to).multiplyScalar(.5).toArray()));
+    };
+    const bent = y => new T.Vector3(.22 * Math.sin(y * 1.1 + kind) - .22 * Math.sin(kind), y, .16 * Math.sin(y * 1.5 + kind * 2) - .16 * Math.sin(kind * 2));
+    const stem = new T.CylinderGeometry(.07, .23, 4.6, 11, 9, true).translate(0, 2.3, 0), rings = stem.attributes.position;
+    for (let i = 0; i < rings.count; i++) {
+      const y = rings.getY(i), {x, z} = bent(y), foot = 1 + .5 * Math.exp(-y * 4);  // roots
+      rings.setXYZ(i, rings.getX(i) * foot + x, y, rings.getZ(i) * foot + z);
+    }
+    grow(stem);
+    const clouds = [[bent(4.6).setY(5.5), 1.5]];
+    for (let i = 0; i < 6; i++) {
+      const a = i * 1.047 + random() * .8, out = 1.1 + random() * .7, base = bent(2.1 + (i % 3) * .8);
+      const end = new T.Vector3(base.x + Math.cos(a) * out, 3.1 + random() * 1.9, base.z + Math.sin(a) * out);
+      branch(base, end, .085, .03);
+      clouds.push([end, .95 + random() * .5]);
+    }
+    const crown = new T.Vector3(0, 4.3, 0), v = new T.Vector3(), way = new T.Vector3(), turn = new T.Quaternion(), look = new T.Euler();
+    for (let i = 0; i < cards; i++) {
+      const [center, radius] = clouds[i % clouds.length];
+      way.set(random() - .5, random() - .42, random() - .5).normalize();
+      const depth = Math.cbrt(.25 + .75 * random()), at = way.clone().multiplyScalar(radius * depth).add(center);
+      const half = (cards > 200 ? .42 : .68) * (.8 + .4 * random()), first = green.position.length / 3;
+      const normal = at.clone().sub(crown).normalize().multiplyScalar(.7).add(way.multiplyScalar(.5)).add(new T.Vector3(0, .55, 0)).normalize();
+      const light = T.MathUtils.clamp(.3 + .6 * (at.distanceTo(crown) - .7) / 2 + .12 * (at.y - 4.3), .35, 1.05);
+      turn.setFromEuler(look.set(random() * 6.283, random() * 6.283, random() * 6.283));
+      for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        green.position.push(...v.set(x * half, y * half, 0).applyQuaternion(turn).add(at).toArray());
+        green.normal.push(...normal.toArray());
+        green.uv.push((x + 1) / 2, (y + 1) / 2);
+        green.color.push(light, light, light);
+      }
+      green.index.push(...[0, 1, 2, 0, 2, 3].map(corner => corner + first));
+    }
+    return [wood, green].map(parts => {
+      const shape = new T.BufferGeometry();
+      shape.setIndex(parts.index);
+      for (const part in parts) if (part !== 'index') shape.setAttribute(part, new T.Float32BufferAttribute(parts[part], part === 'uv' ? 2 : 3));
+      shape.kept = true;
+      return shape;
+    });
+  });
+}
+
+function forest(spots, random) {
+  const matrix = new T.Matrix4(), turn = new T.Quaternion(), up = new T.Vector3(0, 1, 0), color = new T.Color();
+  trees(level).forEach(([wood, green], kind) => {
+    const mine = spots.filter((_, i) => i % 3 === kind);
+    const trunks = new T.InstancedMesh(wood, bark, mine.length), crowns = new T.InstancedMesh(green, leaves, mine.length);
+    mine.forEach(([p, s], i) => {
+      const size = s * .95;
+      matrix.compose(p, turn.setFromAxisAngle(up, random() * 6.283), new T.Vector3(size, size * (.9 + random() * .3), size));
+      trunks.setMatrixAt(i, matrix);
+      crowns.setMatrixAt(i, matrix);
+      crowns.setColorAt(i, color.setRGB(.78 + random() * .45, .85 + random() * .25, .6 + random() * .4));
+    });
+    for (const mesh of [trunks, crowns]) {
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.computeBoundingSphere();
+      world.add(mesh);
+    }
+  });
+}
+
+// Gates: a frame covered with cloth, a checked edge and its number
+const cloth = picture(256, (pen, size) => {
+  pen.fillStyle = '#e9e9e9';
+  pen.fillRect(0, 0, size, size);
+  for (let i = 0; i < size; i += 4) {
+    pen.fillStyle = i % 8 ? '#ffffff55' : '#0000000c';
+    pen.fillRect(i, 0, 2, size);
+    pen.fillRect(0, i, size, 2);
+  }
+}, COLOR);
+cloth.repeat.set(3, 3);
+const checks = new T.MeshStandardMaterial({roughness: .7, map: picture(64, (pen, size) => {
+  pen.fillStyle = '#f4f4f0';
+  pen.fillRect(0, 0, size, size);
+  pen.fillStyle = '#15181a';
+  pen.fillRect(0, 0, size / 2, size / 2);
+  pen.fillRect(size / 2, size / 2, size / 2, size / 2);
+}, COLOR)});
+const metal = new T.MeshStandardMaterial({color: '#9aa3a8', roughness: .35, metalness: .9});
+const square = (shape, half) => {
+  shape.moveTo(-half, -half);
+  for (const [x, y] of [[1, -1], [1, 1], [-1, 1], [-1, -1]]) shape.lineTo(x * half, y * half);
+  return shape;
+};
+const ring = (outer, inner) => {
+  const shape = square(new T.Shape(), outer);
+  shape.holes.push(square(new T.Path(), inner));
+  return shape;
+};
+// The size of the frame in the physics: 2.7 m outside, 1.5 m inside, 0.26 m deep
+const body = new T.ExtrudeGeometry(ring(1.325, .775), {depth: .21, bevelThickness: .025, bevelSize: .025, bevelSegments: 3}).translate(0, 0, -.105);
+const edge = new T.ExtrudeGeometry(ring(.86, .752), {depth: .264, bevelEnabled: false}).translate(0, 0, -.132);
+edge.attributes.uv.array.forEach((value, i, all) => all[i] = value / .216);
+body.kept = edge.kept = true;
+
+function frame(gate, number) {
+  const cover = new T.Mesh(body, post), check = new T.Mesh(edge, checks);
+  const sign = new T.MeshStandardMaterial({roughness: .8, transparent: true, map: picture(128, (pen, size) => {
+    pen.font = '800 104px system-ui, sans-serif';
+    pen.textAlign = 'center';
+    pen.textBaseline = 'middle';
+    pen.fillStyle = '#15181a';
+    pen.fillText(number, size / 2, size / 2 + 6);
+  }, COLOR)});
+  for (const side of [1, -1]) {
+    const plate = new T.Mesh(new T.PlaneGeometry(.4, .4), sign);
+    plate.position.set(0, 1.09, side * .1325);
+    plate.rotation.y = side > 0 ? 0 : Math.PI;
+    plate.receiveShadow = true;
+    gate.add(plate);
+  }
+  for (const part of [cover, check]) {
+    part.castShadow = part.receiveShadow = true;
+    gate.add(part);
+  }
+  return [cover];
+}
+
+// The drone of medium and high quality, as large as the plain one: carbon arms, motors, turning propellers
+const fine = new T.Group();
+{
+  const add = (shape, look, x, y, z, parent = fine) => {
+    const part = new T.Mesh(shape, look);
+    part.position.set(x, y, z);
+    part.castShadow = part.receiveShadow = true;
+    parent.add(part);
+    return part;
+  };
+  const carbon = new T.MeshPhysicalMaterial({roughness: .45, metalness: .2, clearcoat: .7, clearcoatRoughness: .2,
+    map: picture(64, (pen, size) => {
+      for (let x = 0; x < 8; x++) for (let y = 0; y < 8; y++) {
+        pen.fillStyle = (x + y) % 4 < 2 ? '#2b2e31' : '#121416';
+        pen.fillRect(x * 8, y * 8, 8, 8);
+      }
+    }, COLOR)});
+  carbon.map.repeat.set(3, 3);
+  const black = new T.MeshStandardMaterial({color: '#0e1012', roughness: .5});
+  const red = new T.MeshPhysicalMaterial({color: '#d8321f', roughness: .35, clearcoat: .8});
+  const glass = new T.MeshPhysicalMaterial({color: '#05070a', roughness: .05, clearcoat: 1});
+  const glow = new T.MeshStandardMaterial({color: '#300', emissive: '#ff2a14', emissiveIntensity: 5});
+  add(new T.BoxGeometry(.05, .004, .17), carbon, 0, -.004, 0);
+  add(new T.BoxGeometry(.044, .003, .15), carbon, 0, .026, 0);
+  add(new T.BoxGeometry(.034, .012, .036), new T.MeshStandardMaterial({color: '#1f5a3a', roughness: .6}), 0, .008, 0);
+  for (const x of [-.019, .019]) for (const z of [-.066, -.02, .03, .068]) add(new T.CylinderGeometry(.0028, .0028, .028, 8), metal, x, .011, z);
+  add(new T.BoxGeometry(.036, .032, .082), red, 0, .045, .012);  // battery
+  add(new T.BoxGeometry(.038, .034, .014), black, 0, .045, .014);  // its strap
+  const eye = add(new T.BoxGeometry(.026, .026, .022), black, 0, .012, -.082);
+  eye.rotation.x = .349;
+  add(new T.CylinderGeometry(.009, .0105, .014, 20).rotateX(Math.PI / 2), glass, 0, 0, -.016, eye);
+  add(new T.BoxGeometry(.034, .006, .004), glow, 0, .012, .086);
+  add(new T.CylinderGeometry(.0016, .0016, .07, 6), black, .012, .052, .082).rotation.x = .6;
+  const smear = new T.MeshBasicMaterial({transparent: true, depthWrite: false, side: T.DoubleSide, map: picture(256, (pen, size) => {
+    const turn = pen.createConicGradient(0, size / 2, size / 2);
+    for (let i = 0; i <= 12; i++) turn.addColorStop(i / 12, i % 4 === 0 ? '#e8ecf0a0' : i % 4 === 1 ? '#c8ccd030' : '#c8ccd012');
+    pen.fillStyle = turn;
+    pen.beginPath();
+    pen.arc(size / 2, size / 2, size * .49, 0, 6.3);
+    pen.arc(size / 2, size / 2, size * .08, 6.3, 0, true);
+    pen.fill();
+  }, COLOR)});
+  for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    const arm = add(new T.BoxGeometry(.017, .006, .135), carbon, a * .056, -.001, b * .056);
+    arm.rotation.y = a * b * Math.PI / 4;
+    add(new T.CylinderGeometry(.0145, .0145, .006, 24), black, a * .106, .006, b * .106);
+    add(new T.CylinderGeometry(.0138, .0138, .011, 24), metal, a * .106, .016, b * .106);
+    add(new T.CylinderGeometry(.0142, .0142, .004, 24), red, a * .106, .022, b * .106);
+    const prop = add(new T.CylinderGeometry(.005, .006, .008, 12), black, a * .106, .03, b * .106);
+    const disc = add(new T.CircleGeometry(.064, 40).rotateX(-Math.PI / 2), smear, 0, .001, 0, prop);
+    disc.receiveShadow = false;
+    for (let i = 0; i < 3; i++) {
+      const blade = add(new T.BoxGeometry(.056, .0014, .011).translate(.034, 0, 0), black, 0, 0, 0, prop);
+      blade.rotation.set(.25, i * 2.094, 0, 'YXZ');
+      blade.castShadow = false;
+    }
+    props.push(prop);
+  }
+}
+drone.add(fine);
+
+let grass, reflections;
+
+// Everything that belongs to a level and not to a course
+function meadow(level) {
+  fine.visible = !!level.meadow;
+  if (grass) {
+    scene.remove(grass);
+    grass.geometry.dispose();
+    grass = null;
+  }
+  scene.remove(skyDome);
+  for (const look of [post, next, past]) {
+    look.map = level.meadow ? cloth : null;
+    look.needsUpdate = true;
+  }
+  next.emissiveIntensity = level.meadow ? .12 : .35;
+  scene.background = level.meadow ? null : sky;
+  scene.fog = level.meadow ? new T.Fog(HAZE, 45, 420) : new T.Fog(sky, 60, 240);
+  scene.environment = null;
+  if (!level.meadow) return;
+  if (!reflections) {
+    const maker = new T.PMREMGenerator(renderer), alone = new T.Scene();
+    alone.add(skyDome);
+    reflections = maker.fromScene(alone, 0, 1, 1000).texture;
+    maker.dispose();
+  }
+  scene.environment = reflections;
+  scene.add(skyDome, grass = lawn(level));
+}
+
+// Wind, and grass and sky that stay with the camera
+const gaze = new T.Vector3();
+function breathe(dt) {
+  wind.value += dt;
+  camera.getWorldDirection(gaze).setY(0).normalize();
+  middle.value.set(camera.position.x + gaze.x * level.reach * .75, camera.position.z + gaze.z * level.reach * .75);
+  skyDome.position.copy(camera.position);
+}
+
+// Give the memory on the graphics chip back. The trees and the gate frame are used again.
+function clear(old) {
+  scene.remove(old);
+  old.traverse(part => {
+    if (part.geometry && !part.geometry.kept) part.geometry.dispose();
+    if (part.isInstancedMesh) part.dispose();
+  });
+}
+
 // Gates, trees and the line of the flight
 const post = material('#fffdf6'), next = material('#e8432e', {emissive: '#e8432e', emissiveIntensity: .35});
 const past = material('#2f7f9e');
-let world, gates = [], trail;
+let world, gates = [], trail, built;
 
 // gates: [n, e, d, yaw]; path: points the drone flies over, at least the start
 function build(course, path, seed) {
-  if (world) scene.remove(world);
+  if (world) clear(world);
+  built = [course, path, seed];
   world = new T.Group();
   scene.add(world);
-  gates = course.map(([n, e, d, yaw]) => {
+  gates = course.map(([n, e, d, yaw], number) => {
     const gate = new T.Group();
     gate.position.copy(point(n, e, d));
     gate.rotation.y = -yaw;
-    const bars = [[0, 1.05, 2.7, .6], [0, -1.05, 2.7, .6], [1.05, 0, .6, 1.5], [-1.05, 0, .6, 1.5]].map(([x, y, w, h]) => {
+    const bars = level.meadow ? frame(gate, number + 1) : [[0, 1.05, 2.7, .6], [0, -1.05, 2.7, .6], [1.05, 0, .6, 1.5], [-1.05, 0, .6, 1.5]].map(([x, y, w, h]) => {
       const bar = new T.Mesh(new T.BoxGeometry(w, h, .26), post);
       bar.position.set(x, y, 0);
       bar.castShadow = bar.receiveShadow = true;
@@ -164,7 +629,7 @@ function build(course, path, seed) {
     });
     const legs = -d - 1.35;
     if (legs > .02) for (const x of [-1.2, 1.2]) {
-      const leg = new T.Mesh(new T.CylinderGeometry(.05, .05, legs, 10), material('#48565c'));
+      const leg = new T.Mesh(new T.CylinderGeometry(.05, .05, legs, 10), level.meadow ? metal : material('#48565c'));
       leg.position.set(x, -1.35 - legs / 2, 0);
       leg.castShadow = true;
       gate.add(leg);
@@ -179,6 +644,7 @@ function build(course, path, seed) {
     for (let j = 0; j <= steps; j++) line.push(new T.Vector3().lerpVectors(corners[i], to, j / steps));
   });
   plant([...path, ...line], path.length, seed);
+  if (level.meadow) world.add(ground([...path, ...line]));
   trail = new T.Line(new T.BufferGeometry().setFromPoints(path),
                      new T.LineBasicMaterial({color: '#e8432e', transparent: true, opacity: .85}));
   trail.frustumCulled = false;
@@ -195,6 +661,7 @@ function plant(near, pathPoints, seed) {
     const clear = near.every((other, j) => j % 6 && j < pathPoints || Math.hypot(other.x - spot.x, other.z - spot.z) > 9);
     if (clear) spots.push([spot, .8 + random() * 1.1]);
   }
+  if (level.meadow) return forest(spots, random);
   const crowns = new T.InstancedMesh(new T.IcosahedronGeometry(1.7, 1), material('#fff', {flatShading: true}), spots.length * 2);
   const trunks = new T.InstancedMesh(new T.CylinderGeometry(.16, .24, 2.4, 7), material('#7a5a3f'), spots.length);
   const matrix = new T.Matrix4(), upright = new T.Quaternion(), color = new T.Color();
@@ -250,7 +717,7 @@ function show(now, dt) {
   }
   fresh = false;
   sun.target.position.copy(p);
-  sun.position.copy(p).add(spare.set(22, 40, 14));
+  sun.position.copy(p).add(level.meadow ? SUN : spare.set(22, 40, 14));
 }
 
 // Behind the menu: a close look at the drone, with the first gate beyond it.
@@ -261,6 +728,64 @@ function showOff(gate) {
   drone.visible = true;
 }
 
+// ---- Quality: chosen by the viewer, kept in a cookie because each start has another port. ----
+
+const gl = renderer.getContext(), about = gl.getExtension('WEBGL_debug_renderer_info');
+const SOFTWARE = /swiftshader|llvmpipe|software|basic render/i.test(about ? gl.getParameter(about.UNMASKED_RENDERER_WEBGL) : '');
+let chosen = document.cookie.match(/gate-race-quality=(low|medium|high)/)?.[1];
+let counted = 0, since = 0, before = 0;
+
+function setQuality(name) {
+  level = LEVELS[name];
+  $('quality').textContent = $('quality2').textContent = 'Quality: ' + name;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, level.ratio));
+  renderer.toneMapping = level.meadow ? T.ACESFilmicToneMapping : T.NoToneMapping;
+  renderer.toneMappingExposure = 1.1;
+  sun.shadow.map?.dispose();
+  sun.shadow.map = null;
+  sun.shadow.mapSize.set(level.shadow, level.shadow);
+  const wide = level.meadow ? 42 : 28;
+  Object.assign(sun.shadow.camera, {left: -wide, right: wide, top: wide, bottom: -wide, far: 160});
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.normalBias = level.meadow ? .03 : 0;
+  sun.intensity = level.meadow ? 4.2 : 2.6;
+  daylight.intensity = level.meadow ? .5 : 1.7;
+  $('lens').hidden = !level.meadow;
+  stripes.visible = plain.visible = !level.meadow;
+  meadow(level);
+  if (built) {
+    const {geometry} = trail;  // in a running race it holds the flight so far
+    build(...built);
+    trail.geometry = geometry;
+  }
+  counted = since = 0;
+}
+
+function switchQuality() {
+  const names = Object.keys(LEVELS);
+  chosen = names[(names.indexOf(level.name) + 1) % names.length];
+  document.cookie = 'gate-race-quality=' + chosen + '; max-age=31536000; SameSite=Strict';
+  setQuality(chosen);
+}
+
+// Under 25 pictures a second for 4 s in a race: one level lower, if nobody chose a level.
+function keepUp() {
+  const now = performance.now(), gap = now - before;
+  before = now;
+  if (chosen || level === LEVELS.low || !$('menu').hidden || gap > 3000) return counted = since = 0;
+  since ||= now;
+  counted++;
+  if (now - since < 4000) return;
+  if (counted / (now - since) * 1000 < 25) setQuality(level === LEVELS.high ? 'medium' : 'low');
+  counted = since = 0;
+}
+
+function paint(dt) {
+  if (level.meadow) breathe(dt);
+  renderer.render(scene, camera);
+  keepUp();
+}
+
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
@@ -269,6 +794,7 @@ function resize() {
 }
 addEventListener('resize', resize);
 resize();
+setQuality(chosen || (SOFTWARE ? 'low' : 'medium'));
 
 let grab = null;
 $('c').onpointerdown = e => grab = [e.clientX, e.clientY];
@@ -420,6 +946,7 @@ $('again').onclick = restart;
 $('cam').onclick = switchCamera;
 $('exit').onclick = leave;
 $('quit').onclick = quit;
+$('quality').onclick = $('quality2').onclick = switchQuality;
 
 addEventListener('keydown', e => {
   // A focused button takes Space and Enter itself; Ctrl+R stays the browser's.
@@ -427,7 +954,8 @@ addEventListener('keydown', e => {
   if (e.target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
   const key = e.key.toLowerCase();
   let action;
-  if ($('menu').hidden) action = {' ': play, 'r': restart, 'c': switchCamera, 'escape': leave}[key];
+  if (key === 'g') action = switchQuality;
+  else if ($('menu').hidden) action = {' ': play, 'r': restart, 'c': switchCamera, 'escape': leave}[key];
   else if (key === 'q') action = quit;
   else if (/^[0-9]$/.test(key)) action = () => open((Number(key) + 9) % 10);
   if (action) {
@@ -456,7 +984,7 @@ function draw(now) {
     show(moment(), dt);
   }
   if (!$('menu').hidden) showOff(point(...result.gates[0].slice(0, 3)));
-  renderer.render(scene, camera);
+  paint(dt);
 }
 
 // The tests move the clock with this instead of waiting.
@@ -464,6 +992,7 @@ window.viewer = {
   seek(seconds) { time = seconds; fresh = true; },
   draw,
   get state() { return {time, on, view}; },
+  get quality() { return level.name; },
 };
 
 // ---- A running race: the program sends events. ----
@@ -583,14 +1112,14 @@ function watch() {
       time: clock, passed: a.passed, trail: i + 1,
     }, dt);
     if (!$('menu').hidden) showOff(point(...gates_[0].slice(0, 3)));
-    renderer.render(scene, camera);
+    paint(dt);
   }
 
   $('play').hidden = true;
   $('start').hidden = false;
   $('done').classList.add('live');
   $('title').textContent = 'Gate race';
-  $('keys').textContent = 'Keys: 1 to 4 choose a track, Enter starts, Q ends the program.';
+  $('keys').textContent = 'Keys: 1 to 4 choose a track, Enter starts, G quality, Q ends the program.';
   $('start').onclick = () => send('/control/start', {track: chosen});
   $('again').onclick = () => send('/control/restart');
   $('exit').onclick = () => send('/control/menu');
@@ -600,7 +1129,8 @@ function watch() {
     if (e.target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
     const key = e.key.toLowerCase();
     let action;
-    if ($('menu').hidden) action = {'r': $('again').onclick, 'c': switchCamera, 'escape': $('exit').onclick}[key];
+    if (key === 'g') action = switchQuality;
+    else if ($('menu').hidden) action = {'r': $('again').onclick, 'c': switchCamera, 'escape': $('exit').onclick}[key];
     else if (key === 'q') action = quit;
     else if (key === 'enter') action = $('start').onclick;
     else if (tracks[Number(key) - 1]) action = () => select(tracks[Number(key) - 1].key);
@@ -614,7 +1144,8 @@ function watch() {
   for (const kind in on) events.addEventListener(kind, event => on[kind](JSON.parse(event.data)));
   events.onerror = () => tell('The program does not answer. It may have ended already.');
   renderer.setAnimationLoop(frame);
-  window.viewer = {get state() { return {time: clock, view, trail: rows.length}; }};
+  window.viewer = {get state() { return {time: clock, view, trail: rows.length}; },
+                   get quality() { return level.name; }};
 }
 
 if (LIVE) watch();

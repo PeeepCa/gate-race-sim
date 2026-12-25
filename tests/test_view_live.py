@@ -412,7 +412,7 @@ def test_page(browser, tmp_path):  # noqa: F811
         expect(page.locator("#done")).to_contain_text("Waiting for your program")
         expect(page.locator("#round")).to_have_text("race 1 of 1, seed 0")
         expect(page.locator("#bar button:visible")).to_have_text(
-            ["Restart", "Camera: chase", "Exit"])
+            ["Restart", "Camera: chase", "Quality: low", "Exit"])
         client = client_of(program, 100)
         until(page, "viewer.state.time > 1.2")
         page.screenshot(path="/tmp/view-t9.png")
