@@ -6,16 +6,16 @@
 
 | rank | team | finished | average time | simulator version | file |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `autopilot` | 10 | 14.626 | 0.1.0 | [`autopilot-easy.json`](autopilot-easy.json) |
+| 1 | `autopilot` | 10 | 13.259 | 0.2.0 | [`autopilot-easy.json`](autopilot-easy.json) |
 
 ## medium
 
 | rank | team | finished | average time | simulator version | file |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `autopilot` | 10 | 17.795 | 0.1.0 | [`autopilot-medium.json`](autopilot-medium.json) |
+| 1 | `autopilot` | 10 | 16.693 | 0.2.0 | [`autopilot-medium.json`](autopilot-medium.json) |
 
 ## hard
 
 | rank | team | finished | average time | simulator version | file |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `autopilot` | 0 | - | 0.1.0 | [`autopilot-hard.json`](autopilot-hard.json) |
+| 1 | `autopilot` | 0 | - | 0.2.0 | [`autopilot-hard.json`](autopilot-hard.json) |
