@@ -68,6 +68,7 @@ gate-race --track examples/practice.json --no-view
 | option | default | meaning |
 | --- | --- | --- |
 | `--track T` | none | `easy`, `medium`, `hard`, `hall` or the path of a track file; needed with `--no-view` |
+| `--tracks FOLDER` | none | put every track file (`*.json`) of this folder into the menu |
 | `--seeds N` | 1 | fly seeds 0 to N-1, one race each |
 | `--team NAME` | none | 1 to 40 letters, digits, spaces, dots, hyphens or underscores; only together with `--out` |
 | `--out FILE` | none | write the result file; the folder must exist |
@@ -355,11 +356,13 @@ A track is a JSON file:
 | `gates` | at least one, in flying order |
 | `center` | middle of the opening [north, east, down] in m |
 | `yaw` | the direction in which the gate is flown through, rad |
+| `location` | may be left out: where the view shows the track, `meadow`, `hall`, `night` or `neon` |
 
-All numbers must be finite. The lower edge of a gate must not be below the ground (centre at least 1.35 m high). Two gate centres must be at least 4 m apart. A bad file is refused with one line that names the fault.
+All numbers must be finite. The lower edge of a gate must not be below the ground (centre at least 1.35 m high). Two gate centres must be at least 4 m apart; only a gate straight above another one may be nearer, 2.7 m. A bad file is refused with one line that names the fault.
 
 ```
 gate-race --track mine.json
+gate-race --tracks FOLDER       # every track file of a folder, to choose in the menu
 ```
 
 Results on your own track cannot be checked or ranked.
@@ -381,20 +384,22 @@ It shows the drone, the gates, the time, the gates passed and the speed. There a
 | high | more grass, finer leaves and shadows, full resolution, reflections on the floor of the hall | a good graphics chip |
 | ultra | as high at 1.5 times the page's resolution, with darker corners, glowing lights and motion blur, as from a film camera | a strong graphics chip |
 
-**Location.** The button Location changes the surroundings: `meadow`, `hall` (indoors) or `night` (floodlights and glowing gates). The track `hall` starts in the hall, the others on the meadow. Every track can be watched in every location. The surroundings are only drawn: the drone cannot hit a wall or a mast, and the images for your program stay the same.
+**Location.** The surroundings: `meadow`, `hall` (indoors), `night` (floodlights and glowing gates) or `neon` (a dark world with beams of light, glowing red gates and a blue line through them). Each track opens in its own location: `hall` in the hall, your own in the `location` of its file, the others on the meadow. Every track can be watched in every location. The surroundings are only drawn: the drone cannot hit a wall or a mast, and the images for your program stay the same.
 
 If you did not choose, and a race runs below 25 pictures a second for 4 s, the view changes to low by itself. The quality changes nothing in the race or in the images that your program gets. But a computer that is too busy can make the simulator late: then take a lower quality or `--no-view`.
+
+**Races.** The menu has four lists: track, location, quality and races. With more than 1 race the same track is flown again and again, up to 100 times, each time with other sensor errors (seed 0, 1, 2 and so on). Between two races there are at least 3 s of silence. So your program can remember the gates from one race and use them in the next. With `--out` the number is fixed by `--seeds`.
 
 **Running race** (`gate-race`):
 
 | button | key | effect |
 | --- | --- | --- |
-| choose a track (menu) | 1 to 5 | 5 is your own track from `--track` |
+| choose a track (menu) | 1 to 9 | the first nine of the list: our four, then your own from `--track` and `--tracks` |
 | Start (menu) | Enter | start the race or the series |
 | Restart | R | without `--out`: fly this race again. With `--out`: begin again at race 1. After a series: fly all again |
 | Camera | C | change the camera |
 | Quality (menu and race) | G | change between low, medium, high and ultra |
-| Location (menu and race) | L | change between meadow, hall and night |
+| Location (menu and race) | L | change between meadow, hall, night and neon |
 | Exit (in a race) | Esc | back to the menu; the series is given up |
 | Exit (in the menu) | Q | end the program |
 

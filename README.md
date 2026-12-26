@@ -1,12 +1,12 @@
 # gate-race-sim
 
-A simulator for drones that race through gates by themselves. Your program gets camera images and motion data over the network (MAVLink 2 and JPEG over UDP) and sends back thrust and body rates. The drone flies with numbers [measured on real racing drones](docs/PHYSICS.md). You watch the flight in 3D in your browser, in four qualities and three locations: a meadow, an indoor hall and the night. You can train on four tracks of different difficulty, and send your result to a public table.
+A simulator for drones that race through gates by themselves. Your program gets camera images and motion data over the network (MAVLink 2 and JPEG over UDP) and sends back thrust and body rates. The drone flies with numbers [measured on real racing drones](docs/PHYSICS.md). You watch the flight in 3D in your browser, in four qualities and four locations: a meadow, an indoor hall, the night and a neon world. You can train on four tracks of different difficulty or on your own, race after race, and send your result to a public table.
 
 ![The view: the drone before a gate on the meadow](docs/view.jpg)
 
-| indoor hall | night |
-| --- | --- |
-| ![The drone in the hall, with lamps and glowing gates](docs/hall.jpg) | ![Glowing gates and floodlights at night](docs/night.jpg) |
+| indoor hall | night | neon |
+| --- | --- | --- |
+| ![The drone in the hall, with lamps and glowing gates](docs/hall.jpg) | ![Glowing gates and floodlights at night](docs/night.jpg) | ![Beams of light, red gates and a blue line in the dark](docs/neon.jpg) |
 
 ## Quick start
 
@@ -29,6 +29,7 @@ Everything you need to write your program is in the **[guide](docs/GUIDE.md)**.
 | command | what it does |
 | --- | --- |
 | `gate-race` | open the view, choose a track, fly |
+| `gate-race --tracks FOLDER` | the same, with your own track files in the menu |
 | `gate-race --track easy --no-view` | fly without the page |
 | `gate-race --track easy --seeds 10 --team NAME --out FILE` | fly 10 races and write a result file |
 | `gate-race view FILE` | watch a stored result |
