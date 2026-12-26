@@ -18,7 +18,7 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; t
 button { font: 700 16px/1 system-ui, sans-serif; min-height: 46px; padding: 0 18px; border: 0; border-radius: 8px;
   background: var(--card); color: var(--ink); cursor: pointer; }
 button.main { background: var(--hot); color: #fff; }
-button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+button:focus-visible, select:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 #menu { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding: 12px; }
 #card { width: min(100%, 560px); max-height: 100%; overflow: auto; background: var(--card); border-radius: 14px; padding: 16px; }
 h1 { font-size: 26px; line-height: 1.1; margin: 0; font-weight: 800; overflow-wrap: anywhere; }
@@ -34,8 +34,11 @@ p { margin: 4px 0 8px; }
 #quit { background: #e7eef0; }
 #done.live { top: 17%; white-space: pre-line; overflow-wrap: anywhere; font-size: clamp(20px, 4vw, 32px); }
 #round { margin-left: auto; font-size: 14px; text-align: right; }
-#list button[aria-pressed=true] { background: var(--ink); color: #fff; }
-#quality2, #location2 { background: #e7eef0; }
+#choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; margin: 10px 0; }
+#choices label { font-size: 13px; }
+select { display: block; width: 100%; min-height: 44px; margin-top: 2px; padding: 0 10px; font: 700 15px/1 system-ui, sans-serif;
+  color: var(--ink); background: #e7eef0; border: 0; border-radius: 8px; cursor: pointer; }
+select:disabled { opacity: .6; cursor: default; }
 #keys { flex: 1 1 100%; }
 #foot button { white-space: nowrap; flex: none; }
 #lens { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, #0000 62%, #0a141a55); }
@@ -65,8 +68,14 @@ p { margin: 4px 0 8px; }
   <div id="card">
     <h1 id="title">Gate race</h1>
     <p id="note">Loading...</p>
+    <div id="choices">
+      <label hidden>Track<select id="track"></select></label>
+      <label>Location<select id="location2"></select></label>
+      <label>Quality<select id="quality2"></select></label>
+      <label hidden>Races<select id="races"></select></label>
+    </div>
     <div id="list"></div>
-    <div id="foot"><span id="keys">Keys: 1 to 9 and 0 choose a race, G quality, L location, Q ends the program.</span><button id="location2">Location</button><button id="quality2">Quality</button><button id="quit">Exit</button><button id="start" class="main" hidden>Start</button></div>
+    <div id="foot"><span id="keys">Keys: 1 to 9 and 0 choose a race, G quality, L location, Q ends the program.</span><button id="quit">Exit</button><button id="start" class="main" hidden>Start</button></div>
   </div>
 </div>
 <div id="ended" hidden>The program has ended. You can close this page.</div>
@@ -161,7 +170,6 @@ const LEVELS = {
 };
 let level = LEVELS.low;
 const LOCATIONS = ['meadow', 'hall', 'night'];
-const HOME = new Map([['hall', 'hall']]);  // the location of a track, others are flown on the meadow
 let location = 'meadow';
 
 const SUN = new T.Vector3(30, 27, 17);
@@ -921,7 +929,8 @@ function build(course, path, seed) {
       gate.add(bar);
       return bar;
     });
-    const legs = -d - 1.35;
+    const under = course.some(other => other[0] === n && other[1] === e && other[2] > d);  // stands on another gate
+    const legs = under ? 0 : -d - 1.35;
     if (legs > .02) for (const x of [-1.2, 1.2]) {
       const leg = new T.Mesh(new T.CylinderGeometry(.05, .05, legs, 10), level.meadow ? metal : material('#48565c'));
       leg.position.set(x, -1.35 - legs / 2, 0);
@@ -1205,14 +1214,16 @@ let counted = 0, since = 0, before = 0;
 
 function setQuality(name) {
   level = LEVELS[name];
-  $('quality').textContent = $('quality2').textContent = 'Quality: ' + name;
+  $('quality').textContent = 'Quality: ' + name;
+  $('quality2').value = name;
   setLocation(location);
 }
 
 // Light, ground and surroundings for the level and the location
 function setLocation(name) {
   location = name;
-  $('location').textContent = $('location2').textContent = 'Location: ' + name;
+  $('location').textContent = 'Location: ' + name;
+  $('location2').value = name;
   renderer.setPixelRatio(Math.min(devicePixelRatio, level.ratio));
   renderer.toneMapping = level.meadow ? T.ACESFilmicToneMapping : T.NoToneMapping;
   renderer.toneMappingExposure = 1.1;
@@ -1243,11 +1254,15 @@ function setLocation(name) {
   counted = since = 0;
 }
 
-function switchQuality() {
-  const names = Object.keys(LEVELS);
-  chosen = names[(names.indexOf(level.name) + 1) % names.length];
+function chooseQuality(name) {
+  chosen = name;
   document.cookie = 'gate-race-quality=' + chosen + '; max-age=31536000; SameSite=Strict';
   setQuality(chosen);
+}
+
+function switchQuality() {
+  const names = Object.keys(LEVELS);
+  chooseQuality(names[(names.indexOf(level.name) + 1) % names.length]);
 }
 
 function switchLocation() {
@@ -1289,6 +1304,10 @@ function resize() {
 }
 addEventListener('resize', resize);
 resize();
+// The entries of a dropdown: [value, text]
+const fill = (id, entries) => $(id).replaceChildren(...entries.map(([value, text]) => new Option(text, value)));
+fill('quality2', Object.keys(LEVELS).map(name => [name, name]));
+fill('location2', LOCATIONS.map(name => [name, name]));
 setQuality(chosen || (SOFTWARE ? 'low' : 'medium'));
 
 let grab = null;
@@ -1441,13 +1460,16 @@ $('again').onclick = restart;
 $('cam').onclick = switchCamera;
 $('exit').onclick = leave;
 $('quit').onclick = quit;
-$('quality').onclick = $('quality2').onclick = switchQuality;
-$('location').onclick = $('location2').onclick = switchLocation;
+$('quality').onclick = switchQuality;
+$('location').onclick = switchLocation;
+// After a choice the keys work again.
+$('quality2').onchange = e => { chooseQuality(e.target.value); e.target.blur(); };
+$('location2').onchange = e => { setLocation(e.target.value); e.target.blur(); };
 
 addEventListener('keydown', e => {
   // A focused button takes Space and Enter itself; Ctrl+R stays the browser's.
   if (!result || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
+  if (e.target.tagName === 'SELECT' || e.target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
   const key = e.key.toLowerCase();
   let action;
   if (key === 'g') action = switchQuality;
@@ -1532,11 +1554,11 @@ function watch() {
   }
 
   function select(key) {
-    if (key !== chosen) setLocation(HOME.get(key) || 'meadow');
-    chosen = key;
-    tracks.forEach((track, i) => $('list').children[i].setAttribute('aria-pressed', track.key === key));
-    prepare(tracks.find(track => track.key === key), 0);
-    gates_ = tracks.find(track => track.key === key).gates;
+    const track = tracks.find(track => track.key === key);
+    if (key !== chosen) setLocation(track.location);
+    $('track').value = chosen = key;
+    prepare(track, 0);
+    gates_ = track.gates;
   }
 
   const on = {
@@ -1544,23 +1566,17 @@ function watch() {
       tracks = data.tracks;
       $('menu').hidden = false;
       $('bar').hidden = $('hud').hidden = $('done').hidden = true;
-      $('list').replaceChildren(...tracks.map(track => {
-        const button = document.createElement('button');
-        const name = document.createElement('b'), facts = document.createElement('span');
-        name.textContent = track.label;
-        facts.textContent = track.gates.length + (track.gates.length === 1 ? ' gate' : ' gates');
-        button.append(name, facts);
-        button.onclick = () => select(track.key);
-        return button;
-      }));
-      $('note').textContent = 'Choose a track and press Start. ' +
-        (data.seeds === 1 ? 'One race, seed 0.' : data.seeds + ' races, seeds 0 to ' + (data.seeds - 1) + '.');
+      fill('track', tracks.map(({key, label, gates}) => [key, label + ', ' + gates.length + (gates.length === 1 ? ' gate' : ' gates')]));
+      fill('races', [...new Set([1, 2, 3, 5, 10, 20, data.seeds])].sort((a, b) => a - b).map(n => [n, n]));
+      $('races').value = data.seeds;
+      $('races').disabled = data.ranked;
+      $('note').textContent = data.ranked ? 'Choose a track and press Start. The races are written to a result file.'
+        : 'Choose a track and press Start. With more races your program can learn the track.';
       select(data.chosen);
       $('start').focus();
     },
     wait(data) {
-      if (!chosen) setLocation(HOME.get(data.track) || 'meadow');  // a page opened in a race
-      chosen ||= data.track;
+      if (!world) setLocation(data.location);  // a page opened in a race
       gates_ = data.gates;
       prepare(data, data.seed);
       $('menu').hidden = true;
@@ -1626,14 +1642,17 @@ function watch() {
   $('start').hidden = false;
   $('done').classList.add('live');
   $('title').textContent = 'Gate race';
-  $('keys').textContent = 'Keys: 1 to 5 choose a track, Enter starts, G quality, L location, Q ends the program.';
-  $('start').onclick = () => send('/control/start', {track: chosen});
+  $('keys').textContent = 'Keys: 1 to 9 choose a track, Enter starts, G quality, L location, Q ends the program.';
+  for (const id of ['track', 'races']) $(id).parentElement.hidden = false;
+  $('track').onchange = e => { select(e.target.value); e.target.blur(); };
+  $('races').onchange = e => e.target.blur();
+  $('start').onclick = () => send('/control/start', {track: chosen, races: Number($('races').value)});
   $('again').onclick = () => send('/control/restart');
   $('exit').onclick = () => send('/control/menu');
 
   addEventListener('keydown', e => {
     if (!$('ended').hidden || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
+    if (e.target.tagName === 'SELECT' || e.target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
     const key = e.key.toLowerCase();
     let action;
     if (key === 'g') action = switchQuality;
@@ -1660,7 +1679,7 @@ if (LIVE) watch();
 else {
   try {
     result = await get('/result');
-    setLocation(HOME.get(result.track) || 'meadow');
+    setLocation(result.location);
     park();
     list();
     describe();

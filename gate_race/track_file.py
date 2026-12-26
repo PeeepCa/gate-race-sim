@@ -10,6 +10,7 @@ from gate_race.course import CLEARANCE, DRONE_RADIUS, OUTER, Course, Gate
 
 TRACKS = Path(__file__).parent / "tracks"
 NAMES = ("easy", "medium", "hard", "hall")
+LOCATIONS = ("meadow", "hall", "night")
 
 
 def _number(value):
@@ -55,10 +56,15 @@ def _parse(data):
         if center[2] + OUTER / 2 > 0:
             raise ValueError(f"{where}below the ground")
         for other, gate in enumerate(gates, 1):
-            if np.linalg.norm(center - gate.center) < CLEARANCE:
+            north, east, down = np.abs(center - gate.center)
+            above = north == east == 0 and down >= OUTER - 1e-9  # frame on frame
+            if np.linalg.norm(center - gate.center) < CLEARANCE and not above:
                 raise ValueError(f"{where}less than {CLEARANCE:g} m from gate {other}")
         gates.append(Gate(center, _yaw(entry, "yaw", where)))
-    return name, Course(start, start_yaw, tuple(gates))
+    location = data.get("location", "meadow")
+    if location not in LOCATIONS:
+        raise ValueError(f"'location' must be one of {', '.join(LOCATIONS)}")
+    return name, Course(start, start_yaw, tuple(gates), location)
 
 
 def load(name_or_path):

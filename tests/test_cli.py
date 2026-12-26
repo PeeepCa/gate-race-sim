@@ -59,6 +59,7 @@ def checksum(commands):
     (["--track", "easy", "--team", "us", "--out", "nowhere/r.json"], "nowhere"),
     (["--track", "easy", "--team", "us", "--out", "."], "folder"),
     (["--track", "easy", "--seeds", "0"], "--seeds"),
+    (["--track", "easy", "--tracks", "nowhere"], "nowhere"),
     (["--track", "easy", "--mavlink-port", "70000"], "--mavlink-port"),
     (["--track", "easy", "--vision-port", "0"], "--vision-port"),
     (["--track", "easy", "--host", "no.such.host.invalid"], "--host"),
