@@ -219,7 +219,7 @@ def test_location(browser, program):
     before, pictures = (shown(page), state(page)), set()
     for quality in "low", "medium", "high", "ultra":
         expect(page.locator("#quality")).to_have_text(f"Quality: {quality}")
-        for name in "hall", "night", "meadow":
+        for name in "hall", "night", "neon", "meadow":
             page.keyboard.press("l")
             expect(page.locator("#location")).to_have_text(f"Location: {name}")
             draw(page)
@@ -227,7 +227,7 @@ def test_location(browser, program):
             assert (shown(page), state(page)) == before
             pictures.add(page.locator("#c").screenshot())
         page.keyboard.press("g")
-    assert len(pictures) == 12
+    assert len(pictures) == 16
     clean(page)
 
 
