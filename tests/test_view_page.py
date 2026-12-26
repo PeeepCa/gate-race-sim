@@ -194,7 +194,7 @@ def test_quality(browser, program):
     page.evaluate("viewer.seek(1)")
     draw(page)
     before = shown(page), state(page)
-    for name in "medium", "high":
+    for name in "medium", "high", "ultra":
         page.click("#quality")
         expect(page.locator("#quality")).to_have_text(f"Quality: {name}")
         draw(page)
@@ -202,10 +202,32 @@ def test_quality(browser, program):
         assert (shown(page), state(page)) == before
     page.reload()  # the choice stays, also in the menu
     expect(page.locator("#list button")).to_have_count(10, timeout=WAIT)
-    expect(page.locator("#quality2")).to_have_text("Quality: high")
+    expect(page.locator("#quality2")).to_have_text("Quality: ultra")
     page.keyboard.press("g")
     assert page.evaluate("viewer.quality") == "low"
     draw(page)
+    clean(page)
+
+
+def test_location(browser, program):
+    page = open_page(browser, program[1], size=(320, 240))
+    expect(page.locator("#location2")).to_have_text("Location: meadow")
+    page.click("#list button >> nth=0")
+    expect(page.locator("#bar")).to_be_visible(timeout=WAIT)
+    page.evaluate("viewer.seek(1)")
+    draw(page)
+    before, pictures = (shown(page), state(page)), set()
+    for quality in "low", "medium", "high", "ultra":
+        expect(page.locator("#quality")).to_have_text(f"Quality: {quality}")
+        for name in "hall", "night", "meadow":
+            page.keyboard.press("l")
+            expect(page.locator("#location")).to_have_text(f"Location: {name}")
+            draw(page)
+            assert page.evaluate("viewer.location") == name
+            assert (shown(page), state(page)) == before
+            pictures.add(page.locator("#c").screenshot())
+        page.keyboard.press("g")
+    assert len(pictures) == 12
     clean(page)
 
 

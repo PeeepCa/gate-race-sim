@@ -27,7 +27,7 @@ p { margin: 4px 0 8px; }
 #list button { min-height: 44px; padding: 4px 10px; background: #e7eef0; text-align: left; }
 #list span { display: block; font-size: 13px; font-weight: 500; line-height: 1.3; }
 #list b { display: block; font-size: 14px; }
-#foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; }
+#foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; }
 #done, #ended { position: fixed; top: 32%; left: 0; right: 0; padding: 0 16px; text-align: center; color: #fff;
   font-size: clamp(30px, 8vw, 60px); font-weight: 800; line-height: 1.1; text-shadow: 0 2px 14px #10262e; pointer-events: none; }
 #ended { color: var(--ink); text-shadow: none; font-size: 24px; }
@@ -35,9 +35,11 @@ p { margin: 4px 0 8px; }
 #done.live { top: 17%; white-space: pre-line; overflow-wrap: anywhere; font-size: clamp(20px, 4vw, 32px); }
 #round { margin-left: auto; font-size: 14px; text-align: right; }
 #list button[aria-pressed=true] { background: var(--ink); color: #fff; }
-#quality2 { background: #e7eef0; margin-left: auto; }
+#quality2, #location2 { background: #e7eef0; }
+#keys { flex: 1 1 100%; }
 #foot button { white-space: nowrap; flex: none; }
 #lens { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, #0000 62%, #0a141a55); }
+@media (max-width: 480px) { #bar button { font-size: 14px; padding: 0 9px; } }
 [hidden] { display: none !important; }
 </style>
 </head>
@@ -56,6 +58,7 @@ p { margin: 4px 0 8px; }
   <button id="again">Restart</button>
   <button id="cam">Camera: chase</button>
   <button id="quality">Quality</button>
+  <button id="location">Location</button>
   <button id="exit">Exit</button>
 </div>
 <div id="menu">
@@ -63,7 +66,7 @@ p { margin: 4px 0 8px; }
     <h1 id="title">Gate race</h1>
     <p id="note">Loading...</p>
     <div id="list"></div>
-    <div id="foot"><span id="keys">Keys: 1 to 9 and 0 choose a race, G quality, Q ends the program.</span><button id="quality2">Quality</button><button id="quit">Exit</button><button id="start" class="main" hidden>Start</button></div>
+    <div id="foot"><span id="keys">Keys: 1 to 9 and 0 choose a race, G quality, L location, Q ends the program.</span><button id="location2">Location</button><button id="quality2">Quality</button><button id="quit">Exit</button><button id="start" class="main" hidden>Start</button></div>
   </div>
 </div>
 <div id="ended" hidden>The program has ended. You can close this page.</div>
@@ -153,12 +156,20 @@ scene.add(drone);
 const LEVELS = {
   low: {name: 'low', ratio: 1, shadow: 1024},
   medium: {name: 'medium', ratio: 1.25, shadow: 2048, meadow: true, tufts: 26000, reach: 17, cards: 130},
-  high: {name: 'high', ratio: 2, shadow: 4096, meadow: true, tufts: 110000, reach: 30, cards: 420},
+  high: {name: 'high', ratio: 2, shadow: 4096, meadow: true, tufts: 110000, reach: 30, cards: 420, shiny: true},
+  ultra: {name: 'ultra', ratio: 2, shadow: 4096, meadow: true, tufts: 170000, reach: 34, cards: 600, shiny: true, film: true},
 };
 let level = LEVELS.low;
+const LOCATIONS = ['meadow', 'hall', 'night'];
+const HOME = {hall: 'hall'};  // the location of a track, others are flown on the meadow
+let location = 'meadow';
+
 const SUN = new T.Vector3(30, 27, 17);
 const wind = {value: 0}, middle = {value: new T.Vector2()};
-const HAZE = new T.Color('#c4d6df');
+const HAZE = new T.Color('#c4d6df'), DARK = new T.Color('#0a121d');
+const LAMPS = 16;
+const lampAt = {value: Array.from({length: LAMPS}, () => new T.Vector4())}, lampColor = {value: Array.from({length: LAMPS}, () => new T.Color())};
+const mirror = {value: null}, mirrorAt = {value: new T.Matrix4()}, polish = {value: 0}, night = {value: 0};
 
 const NOISE = `
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -179,6 +190,17 @@ vec3 grassColor(vec2 p) {
   return mix(color, vec3(.27, .24, .09), smoothstep(.5, .85, small) * .55) * (.8 + .4 * small);
 }`;
 
+// The light that glowing gates give to the ground: LAMPS places, xyz and strength, and their colours
+const FALL = `
+  vec3 fall(vec3 spot) {
+    vec3 sum = vec3(0.);
+    for (int i = 0; i < LAMPS; i++) {
+      vec3 way = lampAt[i].xyz - spot;
+      sum += lampColor[i] * lampAt[i].w / (1. + dot(way, way) * .55);
+    }
+    return sum;
+  }`;
+
 // A picture drawn once, as a repeating texture
 function picture(size, draw, more) {
   const canvas = document.createElement('canvas');
@@ -194,10 +216,10 @@ const COLOR = {colorSpace: T.SRGBColorSpace};
 // Changes the shader of a standard material: pairs of what to replace and by what.
 function altered(look, ...changes) {
   look.onBeforeCompile = shader => {
-    shader.uniforms.wind = wind;
-    shader.uniforms.middle = middle;
+    Object.assign(shader.uniforms, {wind, middle, lampAt, lampColor, mirror, mirrorAt, polish});
     for (const [where, from, to] of changes) shader[where] = shader[where].replace(from, to);
   };
+  look.defines = {...look.defines, LAMPS};
   look.customProgramCacheKey = () => changes.join();
   return look;
 }
@@ -207,10 +229,10 @@ const BOTH_SIDES = ['fragmentShader', '#include <normal_fragment_begin>',
 
 const skyDome = new T.Mesh(new T.SphereGeometry(560, 48, 32), new T.ShaderMaterial({
   side: T.BackSide, depthWrite: false, fog: false,
-  uniforms: {sun: {value: SUN.clone().normalize()}, haze: {value: HAZE}, wind},
+  uniforms: {sun: {value: SUN.clone().normalize()}, haze: {value: HAZE}, wind, night},
   vertexShader: `varying vec3 way;
     void main() { way = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
-  fragmentShader: `varying vec3 way; uniform vec3 sun, haze; uniform float wind;` + NOISE + `
+  fragmentShader: `varying vec3 way; uniform vec3 sun, haze; uniform float wind, night;` + NOISE + `
     void main() {
       vec3 d = normalize(way);
       float up = max(d.y, 0.), near = max(dot(d, sun), 0.);
@@ -223,6 +245,18 @@ const skyDome = new T.Mesh(new T.SphereGeometry(560, 48, 32), new T.ShaderMateri
       color = mix(color, white, cloud * .88 * smoothstep(.02, .3, d.y));
       color += vec3(9., 8., 6.5) * smoothstep(.9994, .9998, near) * (1. - cloud);
       color = mix(color, vec3(.09, .12, .04), smoothstep(0., -.06, d.y));
+      if (night > .5) {
+        vec3 cell = floor(d * 190.);
+        float star = hash(cell.xy + cell.z * 7.31);
+        star = smoothstep(.9975, 1., star) * smoothstep(.75, .1, length(fract(d * 190.) - .5));
+        color = mix(vec3(.02, .032, .055), vec3(.0035, .006, .016), pow(up, .45));
+        color += vec3(.1, .055, .022) * exp(-up * 11.) * (.6 + .4 * noise(d.xz * 5.));  // a town far away
+        color += vec3(.8, .9, 1.1) * star * (1. - cloud) * smoothstep(.02, .3, d.y);
+        color += vec3(.012, .016, .024) * cloud * smoothstep(.02, .3, d.y);
+        float moon = max(dot(d, normalize(vec3(-.5, .42, -.75))), 0.);
+        color += vec3(3., 3.2, 3.5) * smoothstep(.9997, .99982, moon) + vec3(.05, .06, .08) * pow(moon, 350.);
+        color = mix(color, vec3(.008, .01, .008), smoothstep(0., -.03, d.y));
+      }
       gl_FragColor = vec4(color, 1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -248,7 +282,8 @@ const soil = altered(new T.MeshStandardMaterial({roughness: 1, envMapIntensity: 
   })}),
   ['vertexShader', '#include <common>', '#include <common>\nvarying vec3 place;'],
   ['vertexShader', '#include <begin_vertex>', '#include <begin_vertex>\nplace = position;'],
-  ['fragmentShader', '#include <common>', '#include <common>\nvarying vec3 place;' + NOISE],
+  ['fragmentShader', '#include <common>', '#include <common>\nvarying vec3 place; uniform vec4 lampAt[LAMPS]; uniform vec3 lampColor[LAMPS];' + NOISE + FALL],
+  ['fragmentShader', '#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * fall(place) * 2.;'],
   ['fragmentShader', '#include <map_fragment>', `
     float far = smoothstep(4., 40., vViewPosition.z), grain = noise(place.xz * 23.) * .5 + noise(place.xz * 7.) * .5;
     diffuseColor.rgb = grassColor(place.xz) * mix(.45 + .7 * grain, 1.12, far);`]);
@@ -274,7 +309,8 @@ function ground(points) {
 const blades = altered(new T.MeshStandardMaterial({side: T.DoubleSide, roughness: .75, envMapIntensity: .6}),
   BOTH_SIDES,
   ['vertexShader', '#include <common>', `#include <common>
-    attribute vec4 tuft; uniform float wind; uniform vec2 middle; varying vec2 root; varying float tip;` + NOISE],
+    attribute vec4 tuft; uniform float wind; uniform vec2 middle; varying vec2 root; varying float tip;
+    uniform vec4 lampAt[LAMPS]; uniform vec3 lampColor[LAMPS]; varying vec3 lit;` + NOISE + FALL],
   ['vertexShader', '#include <beginnormal_vertex>', 'vec3 objectNormal = normalize(vec3(normal.x * .5, 1., normal.z * .5));'],
   ['vertexShader', '#include <begin_vertex>', `
     float size = SIZE;
@@ -285,8 +321,10 @@ const blades = altered(new T.MeshStandardMaterial({side: T.DoubleSide, roughness
     vec3 transformed = vec3(position.x * cos(a) - position.z * sin(a), position.y * tall, position.x * sin(a) + position.z * cos(a));
     transformed.xz += high * high * tall * (gust * vec2(.09, .05) + .012 * sin(wind * 5. + root.x * 3.));
     transformed.xz += root;
-    tip = high;`],
-  ['fragmentShader', '#include <common>', '#include <common>\nvarying vec2 root; varying float tip;' + NOISE],
+    tip = high;
+    lit = fall(transformed);`],
+  ['fragmentShader', '#include <common>', '#include <common>\nvarying vec2 root; varying float tip; varying vec3 lit;' + NOISE],
+  ['fragmentShader', '#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * lit * 2.;'],
   ['fragmentShader', '#include <map_fragment>',
    'diffuseColor.rgb = grassColor(root) * mix(.42, 1.75, tip) * (.8 + .4 * hash(floor(root * 50.)));']);
 
@@ -307,7 +345,7 @@ function lawn({tufts, reach}) {
   shape.setIndex(corners);
   const places = new Float32Array(tufts * 4).map((_, i) => [Math.random(), Math.random(), Math.random() * 6.283, .7 + Math.random() * .6][i % 4]);
   shape.setAttribute('tuft', new T.InstancedBufferAttribute(places, 4));
-  blades.defines = {STANDARD: '', SIZE: (reach * 2).toFixed(1)};
+  blades.defines = {STANDARD: '', LAMPS, SIZE: (reach * 2).toFixed(1)};
   blades.needsUpdate = true;
   const grass = new T.Mesh(shape, blades);
   grass.frustumCulled = false;
@@ -494,7 +532,11 @@ function frame(gate, number) {
     part.castShadow = part.receiveShadow = true;
     gate.add(part);
   }
-  return [cover];
+  if (location === 'meadow') return [cover];
+  const lights = [new T.Mesh(strip), new T.Mesh(rim)];
+  gate.add(...lights);
+  for (const light of lights) light.looks = STRIPS;
+  return [cover, ...lights];
 }
 
 // The drone of medium and high quality, as large as the plain one: carbon arms, motors, turning propellers
@@ -558,10 +600,256 @@ const fine = new T.Group();
 }
 drone.add(fine);
 
-let grass, reflections;
+// ---- The hall and the night. Only drawn, nothing of them can be hit. ----
 
-// Everything that belongs to a level and not to a course
+const concrete = altered(new T.MeshStandardMaterial({roughness: .5, envMapIntensity: .5, bumpScale: .4, map: picture(1024, (pen, size) => {
+    pen.fillStyle = '#7f8487';
+    pen.fillRect(0, 0, size, size);
+    for (let i = 0; i < 160; i++) {  // stains
+      const x = Math.random() * size, y = Math.random() * size, r = 30 + Math.random() * 130, tone = i % 2 ? '225,230,232' : '40,44,48';
+      for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) {
+        const spot = pen.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r);
+        spot.addColorStop(0, `rgba(${tone},.045)`);
+        spot.addColorStop(1, `rgba(${tone},0)`);
+        pen.fillStyle = spot;
+        pen.fillRect(x + dx - r, y + dy - r, 2 * r, 2 * r);
+      }
+    }
+    for (let i = 0; i < 30000; i++) {
+      pen.fillStyle = i % 2 ? '#ffffff14' : '#00000018';
+      pen.fillRect(Math.random() * size, Math.random() * size, 2, 2);
+    }
+    pen.strokeStyle = '#2226';
+    for (let i = 0; i < 26; i++) {  // tyre marks and scratches
+      const x = Math.random() * size, y = Math.random() * size;
+      pen.lineWidth = i % 3 ? 1 : 7;
+      pen.globalAlpha = i % 3 ? .5 : .16;
+      pen.beginPath();
+      pen.moveTo(x, y);
+      pen.bezierCurveTo(x + 80, y + 60, x + 160, y - 90, x + 200 + Math.random() * 200, y + Math.random() * 200 - 100);
+      pen.stroke();
+    }
+    pen.globalAlpha = 1;
+    pen.fillStyle = '#3a3d3f';
+    pen.fillRect(0, 0, size, 3);  // joints between the slabs
+    pen.fillRect(0, 0, 3, size);
+  }, COLOR)}),
+  ['vertexShader', '#include <common>', '#include <common>\nvarying vec3 place;'],
+  ['vertexShader', '#include <begin_vertex>', '#include <begin_vertex>\nplace = (modelMatrix * vec4(position, 1.)).xyz;'],
+  ['fragmentShader', '#include <common>', `#include <common>
+    varying vec3 place; uniform vec4 lampAt[LAMPS]; uniform vec3 lampColor[LAMPS];
+    uniform sampler2D mirror; uniform mat4 mirrorAt; uniform float polish;` + NOISE + FALL],
+  ['fragmentShader', '#include <emissivemap_fragment>', `
+    totalEmissiveRadiance += diffuseColor.rgb * fall(place);
+    if (polish > 0.) {
+      vec4 seen = mirrorAt * vec4(place, 1.);
+      float worn = fbm(place.xz * .7), steep = 1. - clamp(dot(normalize(vViewPosition), normal), 0., 1.);
+      vec2 ripple = (vec2(noise(place.xz * 3.), noise(place.xz * 3. + 9.)) - .5) * .006;
+      vec3 back = textureLod(mirror, seen.xy / seen.w + ripple, .6 + 3. * worn).rgb;
+      totalEmissiveRadiance += min(back, vec3(6.)) * (.09 + .75 * pow(steep, 3.)) * (1.05 - .5 * worn);
+    }`]);
+
+const ribs = (light, dark) => (pen, size) => {
+  const turn = pen.createLinearGradient(0, 0, size, 0);
+  [dark, light, light, dark, dark].forEach((tone, i) => turn.addColorStop([0, .15, .5, .65, 1][i], tone));
+  pen.fillStyle = turn;
+  pen.fillRect(0, 0, size, size);
+};
+const sheet = new T.MeshStandardMaterial({color: '#a9b7c0', roughness: .55, metalness: .25, bumpScale: 2, map: picture(64, ribs('#fff', '#c4c8ca'), COLOR), bumpMap: picture(64, ribs('#fff', '#333'))});
+const roofing = sheet.clone();
+roofing.color.set('#59636a');
+const steel = new T.MeshStandardMaterial({color: '#39474f', roughness: .5, metalness: .4});
+const plaster = new T.MeshStandardMaterial({color: '#767c80', roughness: .9});
+const teal = new T.MeshStandardMaterial({color: '#0c6f8c', roughness: .6});
+const yellow = new T.MeshStandardMaterial({color: '#e0ab18', roughness: .6});
+const tube = new T.MeshStandardMaterial({color: '#fff', emissive: '#fff3dc', emissiveIntensity: 5});
+const box = new T.BoxGeometry(1, 1, 1);
+box.kept = true;
+
+// Many boxes of one material: [x, y, z, width, height, depth, turn around z, turn around y]
+function boxes(look, all, shadow) {
+  const mesh = new T.InstancedMesh(box, look, all.length), matrix = new T.Matrix4(), turn = new T.Quaternion();
+  all.forEach(([x, y, z, w, h, d, tilt = 0, yaw = 0], i) => mesh.setMatrixAt(i, matrix.compose(
+    new T.Vector3(x, y, z), turn.setFromEuler(new T.Euler(0, yaw, tilt, 'YXZ')), new T.Vector3(w, h, d))));
+  mesh.castShadow = !!shadow;
+  mesh.receiveShadow = true;
+  mesh.computeBoundingSphere();
+  return mesh;
+}
+
+let floor;
+
+// A hall around the points: x across, z along, the floor at 0
+function hall(points, seed) {
+  const random = () => (seed = (seed * 16807 + 7) % 2147483647) / 2147483647;
+  const room = new T.Group(), around = new T.Box3().setFromPoints(points), size = around.getSize(new T.Vector3());
+  around.getCenter(room.position).setY(0);
+  const turned = size.x > size.z;
+  if (turned) room.rotation.y = Math.PI / 2;
+  const wide = Math.min(size.x, size.z) + 17, bays = Math.ceil((Math.max(size.x, size.z) + 17) / 6), long = bays * 6;
+  const high = Math.max(8, around.max.y + 5), a = wide / 2, b = long / 2;
+  // A wall or a floor that is seen from inside only, its picture repeated every `every` metres
+  const plane = (look, w, h, every, x, y, z, tilt, yaw) => {
+    const shape = new T.PlaneGeometry(w, h), uv = shape.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / every, uv.getY(i) * h / every);
+    const mesh = new T.Mesh(shape, look);
+    mesh.position.set(x, y, z);
+    mesh.rotation.set(tilt, yaw, 0);
+    mesh.receiveShadow = true;
+    room.add(mesh);
+    return mesh;
+  };
+  floor = plane(concrete, wide, long, 6, 0, 0, 0, -Math.PI / 2, 0);
+  plane(roofing, wide, long, .5, 0, high, 0, Math.PI / 2, 0).receiveShadow = false;
+  for (const side of [1, -1]) {
+    plane(sheet, long, high, .4, side * a, high / 2, 0, 0, -side * Math.PI / 2);
+    plane(sheet, wide, high, .4, 0, high / 2, side * b, 0, side > 0 ? Math.PI : 0);
+  }
+  const base = [], band = [], frame = [], thin = [], lines = [], light = [], cases = [], edges = [];
+  for (const side of [1, -1]) {
+    base.push([side * (a - .06), 1.1, 0, .12, 2.2, long], [0, 1.1, side * (b - .06), wide, 2.2, .12]);
+    band.push([side * (a - .05), 2.45, 0, .1, .5, long], [0, 2.45, side * (b - .05), wide, .5, .1]);
+    lines.push([side * (a - 2.6), .003, 0, .1, .006, long - 5.1], [0, .003, side * (b - 2.6), wide - 5.1, .006, .1]);
+  }
+  for (let i = 0; i <= bays; i++) {
+    const z = T.MathUtils.clamp(i * 6 - b, -b + .2, b - .2), panels = Math.round(wide / 1.8);
+    for (const side of [1, -1]) {
+      for (const y of [-.14, .14]) frame.push([side * (a - .3) + y, high / 2, z, .03, high, .24]);
+      frame.push([side * (a - .3), high / 2, z, .28, high, .02]);
+    }
+    frame.push([0, high - .25, z, wide, .12, .14], [0, high - 1.35, z, wide - .6, .1, .12]);
+    for (let j = 0; j < panels; j++) {  // the truss
+      const step = (wide - .6) / panels, x = (j + .5) * step - wide / 2 + .3;
+      thin.push([x, high - .8, z, Math.hypot(step, 1.1), .05, .05, (j % 2 ? 1 : -1) * Math.atan2(1.1, step)]);
+    }
+    if (i < bays) {
+      const rows = Math.max(2, Math.round(wide / 6.5));
+      for (let j = 0; j < rows; j++) {
+        const x = ((j + .5) / rows - .5) * wide;
+        light.push([x, high - 1.52, z + 3, .3, .04, 2.6]);
+        frame.push([x, high - 1.47, z + 3, .42, .07, 2.8]);
+        for (const end of [-1.2, 1.2]) thin.push([x, high - .75, z + 3 + end, .012, 1.4, .012]);
+      }
+    }
+  }
+  // Transport cases along the walls
+  for (let i = 0; i < bays * 3; i++) {
+    const side = random() < .5 ? 1 : -1, z = (random() - .5) * (long - 7), across = random() < .3;
+    const w = .7 + random() * .5, h = .6 + random() * .6, d = .9 + random() * .8;
+    const x = across ? (random() - .5) * (wide - 7) : side * (a - 1.1), at = across ? side * (b - 1.1) : z;
+    if (!across && Math.abs((z + b) % 6 - 3) > 1.9) continue;  // a column
+    if (cases.some(other => Math.hypot(other[0] - x, other[2] - at) < 1.9)) continue;
+    for (let up = h / 2, n = random() < .4 ? 2 : 1; n--; up += h + .02) {
+      const yaw = (random() - .5) * .12;
+      cases.push([x, up, at, w, h - .02, d, 0, yaw]);
+      for (const y of [-.5, .5]) edges.push([x, up + y * (h - .06), at, w + .02, .035, d + .02, 0, yaw]);
+    }
+  }
+  // Roller doors in one end wall
+  const doors = [], slats = [];
+  for (const x of [-wide / 4, wide / 4]) {
+    doors.push([x, 2.2, -b + .1, 4.4, 4.4, .12]);
+    for (let y = .2; y < 4.3; y += .22) slats.push([x, y, -b + .17, 4.2, .03, .04]);
+    for (const side of [-2.3, 2.3]) lines.push([x + side, 2.2, -b + .16, .2, 4.5, .2]);
+  }
+  room.add(boxes(plaster, base), boxes(teal, band), boxes(steel, frame, true), boxes(steel, thin), boxes(yellow, lines), boxes(tube, light),
+           boxes(casing, cases, true), boxes(metal, edges), boxes(shutter, doors), boxes(metal, slats));
+  const duct = new T.Mesh(new T.CylinderGeometry(.38, .38, long - 1, 24).rotateX(Math.PI / 2), metal);
+  duct.position.set(a - 1.3, high - 2.1, 0);
+  duct.castShadow = duct.receiveShadow = true;
+  room.add(duct);
+  return room;
+}
+const casing = new T.MeshStandardMaterial({color: '#20262b', roughness: .55});
+const shutter = new T.MeshStandardMaterial({color: '#b8bfc3', roughness: .5, metalness: .3});
+
+// What the hall looks like in shiny things
+function lampRoom() {
+  const alone = new T.Scene(), flat = tone => new T.MeshBasicMaterial({color: tone, side: T.BackSide});
+  alone.add(new T.Mesh(new T.BoxGeometry(40, 9, 60), ['#59636a', '#59636a', '#3c4246', '#55585a', '#59636a', '#59636a'].map(flat)));
+  for (let i = 0; i < 24; i++) {
+    const lamp = new T.Mesh(new T.BoxGeometry(.5, .1, 3), new T.MeshBasicMaterial({color: new T.Color(14, 13.4, 12.2)}));
+    lamp.position.set((i % 4 - 1.5) * 8, 4, (Math.floor(i / 4) - 2.5) * 9);
+    alone.add(lamp);
+  }
+  return alone;
+}
+
+// Masts with floodlights around the course, for the night
+function masts(points) {
+  const all = new T.Group(), around = new T.Box3().setFromPoints(points).expandByScalar(9);
+  const {min, max} = around, poles = [], heads = [], glass = [];
+  for (const x of [min.x, max.x]) for (const z of [min.z, (min.z + max.z) / 2, max.z]) {
+    const yaw = Math.atan2((min.x + max.x) / 2 - x, (min.z + max.z) / 2 - z);
+    poles.push([x, 5.5, z, .16, 11, .16]);
+    for (const side of [-.62, 0, .62]) for (const y of [10.6, 11.2]) {
+      const px = x + Math.cos(yaw) * side, pz = z - Math.sin(yaw) * side;
+      heads.push([px, y, pz, .56, .5, .2, 0, yaw]);
+      glass.push([px + Math.sin(yaw) * .1, y, pz + Math.cos(yaw) * .1, .48, .42, .03, 0, yaw]);
+    }
+    const halo = new T.Sprite(shine);
+    halo.position.set(x + Math.sin(yaw) * .3, 10.9, z + Math.cos(yaw) * .3);
+    halo.scale.setScalar(9);
+    all.add(halo);
+  }
+  all.add(boxes(steel, poles, true), boxes(steel, heads), boxes(flood, glass));
+  return all;
+}
+const flood = new T.MeshStandardMaterial({color: '#fff', emissive: '#eaf2ff', emissiveIntensity: 14});
+const shine = new T.SpriteMaterial({transparent: true, depthWrite: false, blending: T.AdditiveBlending, fog: false, opacity: .55, map: picture(128, (pen, size) => {
+  const turn = pen.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  for (const [at, part] of [[0, .9], [.08, .45], [.3, .1], [1, 0]]) turn.addColorStop(at, `rgba(214,228,255,${part})`);
+  pen.fillStyle = turn;
+  pen.fillRect(0, 0, size, size);
+}, COLOR)});
+
+// Glowing strips on the gates, in the hall and at night: [passed, next, others]
+const STRIPS = ['#0d3a4c', '#ff4a10', '#2fc4ff'].map((tone, i) =>
+  new T.MeshStandardMaterial({color: '#111', emissive: tone, emissiveIntensity: 1}));
+const strip = new T.ExtrudeGeometry(ring(.885, .862), {depth: .29, bevelEnabled: false}).translate(0, 0, -.145);
+const rim = new T.ExtrudeGeometry(ring(1.365, 1.345), {depth: .05, bevelEnabled: false}).translate(0, 0, -.025);
+strip.kept = rim.kept = true;
+
+function lamps(passed) {
+  const first = Math.max(0, Math.min(passed - 2, gates.length - LAMPS));
+  for (let i = 0; i < LAMPS; i++) {
+    const gate = built[0][first + i], state = first + i < passed ? 0 : first + i === passed ? 1 : 2;
+    if (gate) lampAt.value[i].set(gate[1], -gate[2] - .9, -gate[0], [.04, 1.5, .7][state]);
+    else lampAt.value[i].w = 0;
+    if (location === 'meadow' || !level.meadow) lampAt.value[i].w = 0;
+    lampColor.value[i].copy(STRIPS[state].emissive);
+  }
+}
+
+// The shiny floor: the hall seen from below the floor, drawn before each picture.
+const under = new T.PerspectiveCamera(), below = new T.WebGLRenderTarget(16, 16, {type: T.HalfFloatType, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter});
+mirror.value = below.texture;
+function reflect() {
+  under.position.copy(camera.position).setY(-camera.position.y);
+  camera.getWorldDirection(spare);
+  under.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
+  under.up.y *= -1;
+  under.lookAt(under.position.x + spare.x, under.position.y - spare.y, under.position.z + spare.z);
+  under.projectionMatrix.copy(camera.projectionMatrix);
+  under.updateMatrixWorld();
+  mirrorAt.value.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1)
+    .multiply(under.projectionMatrix).multiply(under.matrixWorldInverse);
+  floor.visible = false;  // it holds the picture that is drawn here
+  renderer.shadowMap.autoUpdate = false;
+  renderer.setRenderTarget(below);
+  renderer.render(scene, under);
+  renderer.setRenderTarget(null);
+  renderer.shadowMap.autoUpdate = true;
+  floor.visible = true;
+  polish.value = 1;
+}
+
+let grass;
+const reflections = {};
+
+// Everything that belongs to a level and a location and not to a course
 function meadow(level) {
+  const indoors = location === 'hall', dark = location === 'night';
   fine.visible = !!level.meadow;
   if (grass) {
     scene.remove(grass);
@@ -573,19 +861,23 @@ function meadow(level) {
     look.map = level.meadow ? cloth : null;
     look.needsUpdate = true;
   }
-  next.emissiveIntensity = level.meadow ? .12 : .35;
-  scene.background = level.meadow ? null : sky;
-  scene.fog = level.meadow ? new T.Fog(HAZE, 45, 420) : new T.Fog(sky, 60, 240);
+  STRIPS[1].emissiveIntensity = level.film ? 5 : 2.2;
+  STRIPS[2].emissiveIntensity = level.film ? 3 : 1.6;
+  next.emissiveIntensity = level.meadow ? .12 : dark ? .9 : .35;
+  night.value = dark ? 1 : 0;
+  const far = dark ? DARK : level.meadow ? HAZE : sky;
+  scene.background = level.meadow && !indoors ? null : far;
+  scene.fog = indoors ? null : dark ? new T.Fog(DARK, 25, 170) : level.meadow ? new T.Fog(HAZE, 45, 420) : new T.Fog(sky, 60, 240);
   scene.environment = null;
   if (!level.meadow) return;
-  if (!reflections) {
-    const maker = new T.PMREMGenerator(renderer), alone = new T.Scene();
-    alone.add(skyDome);
-    reflections = maker.fromScene(alone, 0, 1, 1000).texture;
+  if (!reflections[location]) {
+    const maker = new T.PMREMGenerator(renderer), alone = indoors ? lampRoom() : new T.Scene();
+    if (!indoors) alone.add(skyDome);
+    reflections[location] = maker.fromScene(alone, 0, 1, 1000).texture;
     maker.dispose();
   }
-  scene.environment = reflections;
-  scene.add(skyDome, grass = lawn(level));
+  scene.environment = reflections[location];
+  if (!indoors) scene.add(skyDome, grass = lawn(level));
 }
 
 // Wind, and grass and sky that stay with the camera
@@ -644,8 +936,12 @@ function build(course, path, seed) {
     const steps = Math.ceil(corners[i].distanceTo(to));
     for (let j = 0; j <= steps; j++) line.push(new T.Vector3().lerpVectors(corners[i], to, j / steps));
   });
-  plant([...path, ...line], path.length, seed);
-  if (level.meadow) world.add(ground([...path, ...line]));
+  if (location === 'hall') world.add(hall([...path, ...line], seed + 1));
+  else {
+    plant([...path, ...line], path.length, seed);
+    if (level.meadow) world.add(ground([...path, ...line]));
+  }
+  if (location === 'night') world.add(masts([...path, ...line]));
   trail = new T.Line(new T.BufferGeometry().setFromPoints(path),
                      new T.LineBasicMaterial({color: '#e8432e', transparent: true, opacity: .85}));
   trail.frustumCulled = false;
@@ -692,7 +988,11 @@ function show(now, dt) {
   drone.position.copy(p);
   drone.quaternion.copy(now.quaternion);
   trail.geometry.setDrawRange(0, now.trail);
-  gates.forEach((bars, i) => bars.forEach(bar => bar.material = i < now.passed ? past : i === now.passed ? next : post));
+  gates.forEach((bars, i) => bars.forEach(bar => {
+    const [before, now_, later] = bar.looks || [past, next, post];
+    bar.material = i < now.passed ? before : i === now.passed ? now_ : later;
+  }));
+  lamps(now.passed);
   $('t').textContent = now.time.toFixed(2);
   $('g').textContent = now.passed + '/' + gates.length;
   $('v').textContent = now.speed.toFixed(1);
@@ -718,7 +1018,7 @@ function show(now, dt) {
   }
   fresh = false;
   sun.target.position.copy(p);
-  sun.position.copy(p).add(level.meadow ? SUN : spare.set(22, 40, 14));
+  sun.position.copy(p).add(location === 'hall' ? spare.set(7, 30, 5) : level.meadow ? SUN : spare.set(22, 40, 14));
 }
 
 // Behind the menu: a close look at the drone, with the first gate beyond it.
@@ -729,16 +1029,175 @@ function showOff(gate) {
   drone.visible = true;
 }
 
+// By location: strength and colour of the sun or the lamps, strength and colours of the light from all sides
+const LIGHT = {
+  meadow: [4.2, '#fff1d2', .5, '#e6f6ff', '#6f8f55'],
+  hall: [1.5, '#fff3df', 1.5, '#eef1f2', '#8d8a84'],
+  night: [2.3, '#d5e2ff', .4, '#5f7cb0', '#1c2418'],
+};
+
+// ---- Ultra quality: the picture is drawn into a buffer first, then shaded, blurred and mixed. ----
+
+const flatCamera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1), page = new T.Mesh(new T.PlaneGeometry(2, 2));
+page.frustumCulled = false;
+const pass = (uniforms, fragmentShader) => new T.ShaderMaterial({uniforms, depthTest: false, depthWrite: false,
+  vertexShader: 'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+  fragmentShader: 'varying vec2 at;\n' + fragmentShader});
+const target = more => new T.WebGLRenderTarget(16, 16, {type: T.HalfFloatType, depthBuffer: false, ...more});
+const DEPTH = `
+  uniform sampler2D depth; uniform mat4 back;
+  float raw(vec2 p) { return texture2D(depth, p).x; }
+  vec3 spot(vec2 p) { vec4 v = back * vec4(vec3(p, raw(p)) * 2. - 1., 1.); return v.xyz / v.w; }`;
+let studio;
+
+function furnish() {
+  const full = target({depthBuffer: true, samples: 4, depthTexture: new T.DepthTexture(16, 16, T.UnsignedIntType)});
+  const corners = target(), glows = Array.from({length: 6}, () => target());
+  const depth = {value: full.depthTexture}, back = {value: new T.Matrix4()}, pixel = {value: new T.Vector2()};
+  studio = {
+    full, corners, glows, pixel, back, was: new T.Matrix4(), stood: new T.Vector3(),
+    // How much of the sky each place sees: 14 places around it, up to 0.6 m away
+    shade: pass({depth, back, pixel, scale: {value: 1}}, DEPTH + `
+      uniform vec2 pixel; uniform float scale;
+      void main() {
+        float here = raw(at);
+        if (here > .99999) { gl_FragColor = vec4(1.); return; }
+        vec3 p = spot(at), r = spot(at + vec2(pixel.x, 0.)) - p, l = p - spot(at - vec2(pixel.x, 0.));
+        vec3 u = spot(at + vec2(0., pixel.y)) - p, d = p - spot(at - vec2(0., pixel.y));
+        vec3 n = normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(u.z) < abs(d.z) ? u : d));
+        float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) * 6.2832;
+        float reach = clamp(-p.z * .12, .12, .6), wide = min(reach * scale / -p.z, .12), sum = 0.;
+        for (int i = 0; i < 14; i++) {
+          float part = (float(i) + .5) / 14., a = turn + float(i) * 2.4;
+          vec3 way = spot(at + vec2(cos(a) * pixel.y / pixel.x * -1., sin(a)) * vec2(pixel.x / pixel.y * pixel.x / pixel.y, 1.) * wide * part) - p;
+          float far = length(way);
+          sum += max(0., dot(way, n) / (far + 1e-4) - .12) * smoothstep(reach * 1.6, reach * .4, far);
+        }
+        gl_FragColor = vec4(clamp(1. - sum / 14. * 2.4, 0., 1.));
+      }`),
+    // The bright parts, each time half as large, then added up again
+    shrink: pass({from: {value: null}, pixel: {value: new T.Vector2()}, first: {value: 0}}, `
+      uniform sampler2D from; uniform vec2 pixel; uniform float first;
+      void main() {
+        vec3 sum = texture2D(from, at).rgb * .5;
+        for (int i = 0; i < 4; i++) sum += min(texture2D(from, at + (vec2(i % 2, i / 2) - .5) * 2. * pixel).rgb, vec3(24.)) * .125;
+        if (first > .5) sum *= smoothstep(1., 3., max(sum.r, max(sum.g, sum.b)));
+        gl_FragColor = vec4(min(sum, vec3(24.)), 1.);
+      }`),
+    grow: pass({from: {value: null}, pixel: {value: new T.Vector2()}}, `
+      uniform sampler2D from; uniform vec2 pixel;
+      void main() {
+        vec3 sum = texture2D(from, at).rgb * .25;
+        for (int i = 0; i < 4; i++) {
+          sum += texture2D(from, at + (vec2(i % 2, i / 2) - .5) * 2. * pixel).rgb * .125;
+          sum += texture2D(from, at + (i < 2 ? vec2(float(i) * 2. - 1., 0.) : vec2(0., float(i) * 2. - 5.)) * 1.4 * pixel).rgb * .0625;
+        }
+        gl_FragColor = vec4(sum, 1.);
+      }`),
+    mix: pass({color: {value: full.texture}, corners: {value: corners.texture}, glow: {value: glows[0].texture}, depth, back, pixel,
+               motion: {value: new T.Matrix4()}, shutter: {value: 0}, near: {value: 0}, time: wind}, DEPTH + `
+      uniform sampler2D color, corners, glow; uniform vec2 pixel; uniform mat4 motion;
+      uniform float shutter, near, time;
+      float shade(vec2 p) {  // without the grain, and not across an edge
+        float z = spot(p).z, sum = 0., all = 0.;
+        for (int x = -2; x < 2; x++) for (int y = -2; y < 2; y++) {
+          vec2 q = p + (vec2(x, y) + .5) * 2. * pixel;
+          float w = exp(-abs(spot(q).z - z) * 12. / max(1., -z * .3)) + 1e-4;
+          sum += texture2D(corners, q).x * w;
+          all += w;
+        }
+        return sum / all;
+      }
+      void main() {
+        vec3 p = spot(at), sum = texture2D(color, at).rgb;
+        if (shutter > 0. && -p.z > near) {
+          vec4 v = motion * vec4(p, 1.);
+          vec2 way = (at - (v.xy / v.w * .5 + .5)) * shutter;
+          way *= min(1., .035 / (length(way) + 1e-6));
+          float all = 1., start = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5;
+          for (int i = 0; i < 9; i++) {
+            vec2 q = at + way * ((float(i) + start) / 8. - .5);
+            float w = step(near, -spot(q).z);  // the drone stays sharp
+            sum += min(texture2D(color, q).rgb, vec3(16.)) * w;
+            all += w;
+          }
+          sum /= all;
+        }
+        sum *= mix(1., shade(at), .85);
+        sum += texture2D(glow, at).rgb * .055;
+        gl_FragColor = vec4(sum, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        gl_FragColor.rgb += (fract(sin(dot(gl_FragCoord.xy + fract(time) * 61., vec2(12.9898, 78.233))) * 43758.5453) - .5) * .018;
+      }`),
+  };
+  studio.grow.blending = T.AdditiveBlending;
+  measure();
+}
+
+// All buffers in the size of the picture
+function measure() {
+  const {x, y} = renderer.getDrawingBufferSize(new T.Vector2()), half = n => [Math.max(1, x >> n), Math.max(1, y >> n)];
+  below.setSize(...half(1));
+  if (!studio) return;
+  studio.full.setSize(x, y);
+  studio.corners.setSize(...half(1));
+  studio.glows.forEach((glow, i) => glow.setSize(...half(i + 1)));
+  studio.pixel.value.set(1 / x, 1 / y);
+}
+
+function develop(dt) {
+  const {full, corners, glows, back, was, stood, shade, shrink, grow, mix} = studio;
+  const print = (look, onto, keep) => {
+    page.material = look;
+    renderer.setRenderTarget(onto);
+    renderer.autoClear = !keep;
+    renderer.render(page, flatCamera);
+    renderer.autoClear = true;
+  };
+  renderer.setRenderTarget(full);
+  renderer.render(scene, camera);
+  back.value.copy(camera.projectionMatrixInverse);
+  shade.uniforms.scale.value = camera.projectionMatrix.elements[5] / 2;
+  print(shade, corners);
+  glows.forEach((glow, i) => {
+    const from = i ? glows[i - 1] : full;
+    shrink.uniforms.from.value = from.texture;
+    shrink.uniforms.first.value = i ? 0 : 1;
+    shrink.uniforms.pixel.value.set(1 / from.width, 1 / from.height);
+    print(shrink, glow);
+  });
+  for (let i = glows.length - 1; i; i--) {
+    grow.uniforms.from.value = glows[i].texture;
+    grow.uniforms.pixel.value.set(1 / glows[i].width, 1 / glows[i].height);
+    print(grow, glows[i - 1], true);
+  }
+  // As a film camera with the shutter open for 1/100 s; none after a jump of the camera.
+  mix.uniforms.shutter.value = dt > 0 && stood.distanceTo(camera.position) < 60 * dt ? Math.min(1, .01 / dt) : 0;
+  mix.uniforms.near.value = view === 1 ? 0 : camera.position.distanceTo(drone.position) + .3;
+  mix.uniforms.motion.value.copy(was).multiply(camera.matrixWorld);
+  print(mix, null);
+  was.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  stood.copy(camera.position);
+}
+
 // ---- Quality: chosen by the viewer, kept in a cookie because each start has another port. ----
 
 const gl = renderer.getContext(), about = gl.getExtension('WEBGL_debug_renderer_info');
 const SOFTWARE = /swiftshader|llvmpipe|software|basic render/i.test(about ? gl.getParameter(about.UNMASKED_RENDERER_WEBGL) : '');
-let chosen = document.cookie.match(/gate-race-quality=(low|medium|high)/)?.[1];
+let chosen = document.cookie.match(/gate-race-quality=(low|medium|high|ultra)/)?.[1];
 let counted = 0, since = 0, before = 0;
 
 function setQuality(name) {
   level = LEVELS[name];
   $('quality').textContent = $('quality2').textContent = 'Quality: ' + name;
+  setLocation(location);
+}
+
+// Light, ground and surroundings for the level and the location
+function setLocation(name) {
+  location = name;
+  $('location').textContent = $('location2').textContent = 'Location: ' + name;
   renderer.setPixelRatio(Math.min(devicePixelRatio, level.ratio));
   renderer.toneMapping = level.meadow ? T.ACESFilmicToneMapping : T.NoToneMapping;
   renderer.toneMappingExposure = 1.1;
@@ -749,10 +1208,16 @@ function setQuality(name) {
   Object.assign(sun.shadow.camera, {left: -wide, right: wide, top: wide, bottom: -wide, far: 160});
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.normalBias = level.meadow ? .03 : 0;
-  sun.intensity = level.meadow ? 4.2 : 2.6;
-  daylight.intensity = level.meadow ? .5 : 1.7;
+  const [strong, warm, soft, above, floor] = LIGHT[location];
+  sun.intensity = strong * (level.meadow ? 1 : .62);
+  sun.color.set(warm);
+  daylight.intensity = soft * (level.meadow ? 1 : location === 'meadow' ? 3.4 : 1.6);
+  daylight.color.set(above);
+  daylight.groundColor.set(floor);
   $('lens').hidden = !level.meadow;
-  stripes.visible = plain.visible = !level.meadow;
+  plain.visible = !level.meadow;
+  stripes.visible = !level.meadow && location !== 'hall';
+  measure();
   meadow(level);
   if (built) {
     const {geometry} = trail;  // in a running race it holds the flight so far
@@ -767,6 +1232,10 @@ function switchQuality() {
   chosen = names[(names.indexOf(level.name) + 1) % names.length];
   document.cookie = 'gate-race-quality=' + chosen + '; max-age=31536000; SameSite=Strict';
   setQuality(chosen);
+}
+
+function switchLocation() {
+  setLocation(LOCATIONS[(LOCATIONS.indexOf(location) + 1) % LOCATIONS.length]);
 }
 
 // Under 25 pictures a second for 4 s in a race: low quality, if nobody chose a level.
@@ -786,7 +1255,12 @@ document.addEventListener('visibilitychange', () => counted = since = 0);
 
 function paint(dt) {
   if (level.meadow) breathe(dt);
-  renderer.render(scene, camera);
+  polish.value = 0;
+  if (location === 'hall' && level.shiny) reflect();
+  if (level.film) {
+    if (!studio) furnish();
+    develop(dt);
+  } else renderer.render(scene, camera);
   keepUp();
 }
 
@@ -795,6 +1269,7 @@ function resize() {
   camera.aspect = innerWidth / innerHeight;
   camera.fov = camera.aspect < 1 ? 80 : 62;
   camera.updateProjectionMatrix();
+  measure();
 }
 addEventListener('resize', resize);
 resize();
@@ -951,6 +1426,7 @@ $('cam').onclick = switchCamera;
 $('exit').onclick = leave;
 $('quit').onclick = quit;
 $('quality').onclick = $('quality2').onclick = switchQuality;
+$('location').onclick = $('location2').onclick = switchLocation;
 
 addEventListener('keydown', e => {
   // A focused button takes Space and Enter itself; Ctrl+R stays the browser's.
@@ -959,6 +1435,7 @@ addEventListener('keydown', e => {
   const key = e.key.toLowerCase();
   let action;
   if (key === 'g') action = switchQuality;
+  else if (key === 'l') action = switchLocation;
   else if ($('menu').hidden) action = {' ': play, 'r': restart, 'c': switchCamera, 'escape': leave}[key];
   else if (key === 'q') action = quit;
   else if (/^[0-9]$/.test(key)) action = () => open((Number(key) + 9) % 10);
@@ -997,6 +1474,7 @@ window.viewer = {
   draw,
   get state() { return {time, on, view}; },
   get quality() { return level.name; },
+  get location() { return location; },
 };
 
 // ---- A running race: the program sends events. ----
@@ -1032,6 +1510,7 @@ function watch() {
   }
 
   function select(key) {
+    if (key !== chosen) setLocation(HOME[key] || 'meadow');
     chosen = key;
     tracks.forEach((track, i) => $('list').children[i].setAttribute('aria-pressed', track.key === key));
     prepare(tracks.find(track => track.key === key), 0);
@@ -1058,6 +1537,8 @@ function watch() {
       $('start').focus();
     },
     wait(data) {
+      if (!chosen) setLocation(HOME[data.track] || 'meadow');  // a page opened in a race
+      chosen ||= data.track;
       gates_ = data.gates;
       prepare(data, data.seed);
       $('menu').hidden = true;
@@ -1123,7 +1604,7 @@ function watch() {
   $('start').hidden = false;
   $('done').classList.add('live');
   $('title').textContent = 'Gate race';
-  $('keys').textContent = 'Keys: 1 to 4 choose a track, Enter starts, G quality, Q ends the program.';
+  $('keys').textContent = 'Keys: 1 to 5 choose a track, Enter starts, G quality, L location, Q ends the program.';
   $('start').onclick = () => send('/control/start', {track: chosen});
   $('again').onclick = () => send('/control/restart');
   $('exit').onclick = () => send('/control/menu');
@@ -1134,6 +1615,7 @@ function watch() {
     const key = e.key.toLowerCase();
     let action;
     if (key === 'g') action = switchQuality;
+    else if (key === 'l') action = switchLocation;
     else if ($('menu').hidden) action = {'r': $('again').onclick, 'c': switchCamera, 'escape': $('exit').onclick}[key];
     else if (key === 'q') action = quit;
     else if (key === 'enter') action = $('start').onclick;
@@ -1149,13 +1631,14 @@ function watch() {
   events.onerror = () => tell('The program does not answer. It may have ended already.');
   renderer.setAnimationLoop(frame);
   window.viewer = {get state() { return {time: clock, view, trail: rows.length}; },
-                   get quality() { return level.name; }};
+                   get quality() { return level.name; }, get location() { return location; }};
 }
 
 if (LIVE) watch();
 else {
   try {
     result = await get('/result');
+    setLocation(HOME[result.track] || 'meadow');
     park();
     list();
     describe();
