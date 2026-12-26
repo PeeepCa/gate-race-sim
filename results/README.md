@@ -6,16 +6,24 @@
 
 | rank | team | finished | average time | simulator version | file |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `autopilot` | 10 | 13.259 | 0.2.0 | [`autopilot-easy.json`](autopilot-easy.json) |
+| 1 | `autopilot` | 10 | 13.048 | 0.3.0 | [`autopilot-easy.json`](autopilot-easy.json) |
 
 ## medium
 
 | rank | team | finished | average time | simulator version | file |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `autopilot` | 10 | 16.693 | 0.2.0 | [`autopilot-medium.json`](autopilot-medium.json) |
+| 1 | `autopilot` | 10 | 16.997 | 0.3.0 | [`autopilot-medium.json`](autopilot-medium.json) |
 
 ## hard
 
 | rank | team | finished | average time | simulator version | file |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `autopilot` | 0 | - | 0.2.0 | [`autopilot-hard.json`](autopilot-hard.json) |
+| 1 | `autopilot-known-track` | 10 | 20.172 | 0.3.0 | [`autopilot-known-track-hard.json`](autopilot-known-track-hard.json) |
+| 2 | `autopilot` | 0 | - | 0.3.0 | [`autopilot-hard.json`](autopilot-hard.json) |
+
+## hall
+
+| rank | team | finished | average time | simulator version | file |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `autopilot-known-track` | 10 | 14.022 | 0.3.0 | [`autopilot-known-track-hall.json`](autopilot-known-track-hall.json) |
+| 2 | `autopilot` | 7 | 15.868 | 0.3.0 | [`autopilot-hall.json`](autopilot-hall.json) |

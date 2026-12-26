@@ -1,19 +1,19 @@
 # Guide
 
-With this guide you can write a program that flies in `gate-race`. You do not need to read the code of the simulator. This guide describes version 0.2.0.
+With this guide you can write a program that flies in `gate-race`. You do not need to read the code of the simulator. This guide describes version 0.3.0.
 
 Contents: [Install](#1-install) · [First race](#2-first-race) · [The command](#3-the-command) · [Start and end](#4-how-a-race-starts-and-ends) · [Axes](#5-axes-and-units) · [Network](#6-network) · [Messages](#7-messages) · [Images](#8-images) · [Camera](#9-camera) · [Drone](#10-the-drone) · [Sensor errors](#11-sensor-errors) · [Gates and hits](#12-gates-passing-and-hits) · [Tracks](#13-tracks) · [The view](#14-the-view) · [Results](#15-results) · [What the check does not prove](#16-what-the-check-does-not-prove)
 
 ## 1. Install
 
-Tried by hand: Linux x86-64 only.
+Tried by hand: Linux x86-64, and the view on a MacBook Pro M2.
 
-macOS and Windows: checked automatically on GitHub: installation, a stored result and one race; not tried by hand.
+macOS and Windows: checked automatically on GitHub: installation, a stored result and one race. Nobody has tried Windows by hand.
 
-You need [uv](https://docs.astral.sh/uv/) and [Git](https://git-scm.com/) on Linux, macOS or Windows. The simulator needs Python 3.10 or newer.
+You need [uv](https://docs.astral.sh/uv/) and [Git](https://git-scm.com/) on Linux, macOS or Windows. The simulator needs Python 3.10 to 3.14; the command below takes 3.12. With Python 3.15 the installation fails on Macs with Apple chips, because a needed package has no ready file for it yet.
 
 ```
-uv tool install git+https://github.com/PeeepCa/gate-race-sim
+uv tool install --python 3.12 git+https://github.com/PeeepCa/gate-race-sim
 gate-race --version
 ```
 
@@ -67,7 +67,7 @@ gate-race --track examples/practice.json --no-view
 
 | option | default | meaning |
 | --- | --- | --- |
-| `--track T` | none | `easy`, `medium`, `hard` or the path of a track file; needed with `--no-view` |
+| `--track T` | none | `easy`, `medium`, `hard`, `hall` or the path of a track file; needed with `--no-view` |
 | `--seeds N` | 1 | fly seeds 0 to N-1, one race each |
 | `--team NAME` | none | 1 to 40 letters, digits, spaces, dots, hyphens or underscores; only together with `--out` |
 | `--out FILE` | none | write the result file; the folder must exist |
@@ -327,6 +327,9 @@ The gyro errors are in `HIGHRES_IMU` and in the rates of `ATTITUDE`. Telemetry h
 | `easy` | 8 | up to 30° | 2.6 m |
 | `medium` | 10 | up to 60° | 3.6 m |
 | `hard` | 12 | up to 90° | 4.8 m |
+| `hall` | 10 | up to 70° | 3.6 m |
+
+`hall` is a small indoor course: about 27 x 22 m, the gates about 8 m apart, almost always one turn after the other.
 
 The files are public, in [gate_race/tracks](../gate_race/tracks).
 
@@ -365,7 +368,7 @@ Results on your own track cannot be checked or ranked.
 
 The view is a page in your browser. It works only on the computer that runs the simulator. It only watches: nothing from it reaches your program.
 
-The page draws its own picture (ground, trees, gate posts). Your program never gets this picture; it gets the simple images of section 8, also when you choose the on-board camera.
+The page draws its own picture (ground, trees, a hall, gate posts). Your program never gets this picture; it gets the simple images of section 8, also when you choose the on-board camera.
 
 It shows the drone, the gates, the time, the gates passed and the speed. There are three cameras: behind the drone, on board and free (drag to turn, wheel to zoom).
 
@@ -375,7 +378,10 @@ It shows the drone, the gates, the time, the gates passed and the speed. There a
 | --- | --- | --- |
 | low | simple trees, plain grass, one pixel per point | slow computers |
 | medium | grass, leafy trees, clouds | most laptops |
-| high | more grass, finer leaves and shadows, full resolution | a good graphics chip |
+| high | more grass, finer leaves and shadows, full resolution, reflections on the floor of the hall | a good graphics chip |
+| ultra | as high, with darker corners, glowing lights and motion blur, as from a film camera | a strong graphics chip |
+
+**Location.** The button Location changes the surroundings: `meadow`, `hall` (indoors) or `night` (floodlights and glowing gates). The track `hall` starts in the hall, the others on the meadow. Every track can be watched in every location. The surroundings are only drawn: the drone cannot hit a wall or a mast, and the images for your program stay the same.
 
 If you did not choose, and a race runs below 25 pictures a second for 4 s, the view changes to low by itself. The quality changes nothing in the race or in the images that your program gets. But a computer that is too busy can make the simulator late: then take a lower quality or `--no-view`.
 
@@ -383,21 +389,22 @@ If you did not choose, and a race runs below 25 pictures a second for 4 s, the v
 
 | button | key | effect |
 | --- | --- | --- |
-| choose a track (menu) | 1 to 4 | 4 is your own track from `--track` |
+| choose a track (menu) | 1 to 5 | 5 is your own track from `--track` |
 | Start (menu) | Enter | start the race or the series |
 | Restart | R | without `--out`: fly this race again. With `--out`: begin again at race 1. After a series: fly all again |
 | Camera | C | change the camera |
-| Quality (menu and race) | G | change between low, medium and high |
+| Quality (menu and race) | G | change between low, medium, high and ultra |
+| Location (menu and race) | L | change between meadow, hall and night |
 | Exit (in a race) | Esc | back to the menu; the series is given up |
 | Exit (in the menu) | Q | end the program |
 
 After a series the result is written at once, and the page stays open until you end it. A restart makes a silence of at least 3 s, so your program sees a race end. If you close the page, the race goes on.
 
-**Stored result** (`gate-race view FILE`): choose a race (keys 1 to 9, and 0 for race 10), then Start or Pause (Space), Restart (R), Camera (C), Quality (G), Exit (Esc). Q ends the program. It flies the recorded commands again, so the file should be from your version of the simulator.
+**Stored result** (`gate-race view FILE`): choose a race (keys 1 to 9, and 0 for race 10), then Start or Pause (Space), Restart (R), Camera (C), Quality (G), Location (L), Exit (Esc). Q ends the program. It flies the recorded commands again, so the file should be from your version of the simulator.
 
 ## 15. Results
 
-A ranked result is **10 races, seeds 0 to 9, on `easy`, `medium` or `hard`**.
+A ranked result is **10 races, seeds 0 to 9, on `easy`, `medium`, `hard` or `hall`**.
 
 ```
 gate-race --track easy --seeds 10 --team myteam --out myteam-easy.json
