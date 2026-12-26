@@ -105,7 +105,7 @@ def _series(args, name, course, host, live=None):
         if live:
             view["live"] = live
             live.tell("wait", {**_scene(course), "race": seed + 1, "races": args.seeds,
-                               "seed": seed, "last": last})
+                               "seed": seed, "last": last, "track": name})
         race = server.race(course, seed, host, args.mavlink_port, args.vision_port, **view)
         if live and (asked := live.take()):
             if race and seed == args.seeds - 1:  # the series is complete: it is kept
