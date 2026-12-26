@@ -1,0 +1,8 @@
+{
+  "name": "practice",
+  "start": [0.0, 0.0, -1.5],
+  "start_yaw": 0.0,
+  "gates": [
+    {"center": [8.0, 0.0, -1.7], "yaw": 0.0}
+  ]
+}
