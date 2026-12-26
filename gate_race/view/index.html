@@ -161,7 +161,7 @@ const LEVELS = {
 };
 let level = LEVELS.low;
 const LOCATIONS = ['meadow', 'hall', 'night'];
-const HOME = {hall: 'hall'};  // the location of a track, others are flown on the meadow
+const HOME = new Map([['hall', 'hall']]);  // the location of a track, others are flown on the meadow
 let location = 'meadow';
 
 const SUN = new T.Vector3(30, 27, 17);
@@ -194,6 +194,7 @@ vec3 grassColor(vec2 p) {
 const FALL = `
   vec3 fall(vec3 spot) {
     vec3 sum = vec3(0.);
+    if (lampAt[0].w == 0.) return sum;  // no lamps here
     for (int i = 0; i < LAMPS; i++) {
       vec3 way = lampAt[i].xyz - spot;
       sum += lampColor[i] * lampAt[i].w / (1. + dot(way, way) * .55);
@@ -248,14 +249,14 @@ const skyDome = new T.Mesh(new T.SphereGeometry(560, 48, 32), new T.ShaderMateri
       if (night > .5) {
         vec3 cell = floor(d * 190.);
         float star = hash(cell.xy + cell.z * 7.31);
-        star = smoothstep(.9975, 1., star) * smoothstep(.75, .1, length(fract(d * 190.) - .5));
+        star = smoothstep(.9975, 1., star) * (1. - smoothstep(.1, .75, length(fract(d * 190.) - .5)));
         color = mix(vec3(.02, .032, .055), vec3(.0035, .006, .016), pow(up, .45));
         color += vec3(.1, .055, .022) * exp(-up * 11.) * (.6 + .4 * noise(d.xz * 5.));  // a town far away
         color += vec3(.8, .9, 1.1) * star * (1. - cloud) * smoothstep(.02, .3, d.y);
         color += vec3(.012, .016, .024) * cloud * smoothstep(.02, .3, d.y);
         float moon = max(dot(d, normalize(vec3(-.5, .42, -.75))), 0.);
         color += vec3(3., 3.2, 3.5) * smoothstep(.9997, .99982, moon) + vec3(.05, .06, .08) * pow(moon, 350.);
-        color = mix(color, vec3(.008, .01, .008), smoothstep(0., -.03, d.y));
+        color = mix(color, vec3(.008, .01, .008), 1. - smoothstep(-.03, 0., d.y));
       }
       gl_FragColor = vec4(color, 1.);
       #include <tonemapping_fragment>
@@ -1069,9 +1070,9 @@ function furnish() {
         float reach = clamp(-p.z * .12, .12, .6), wide = min(reach * scale / -p.z, .12), sum = 0.;
         for (int i = 0; i < 14; i++) {
           float part = (float(i) + .5) / 14., a = turn + float(i) * 2.4;
-          vec3 way = spot(at + vec2(cos(a) * pixel.y / pixel.x * -1., sin(a)) * vec2(pixel.x / pixel.y * pixel.x / pixel.y, 1.) * wide * part) - p;
+          vec3 way = spot(at + vec2(cos(a) * pixel.x / pixel.y, sin(a)) * wide * part) - p;
           float far = length(way);
-          sum += max(0., dot(way, n) / (far + 1e-4) - .12) * smoothstep(reach * 1.6, reach * .4, far);
+          sum += max(0., dot(way, n) / (far + 1e-4) - .12) * (1. - smoothstep(reach * .4, reach * 1.6, far));
         }
         gl_FragColor = vec4(clamp(1. - sum / 14. * 2.4, 0., 1.));
       }`),
@@ -1219,7 +1220,8 @@ function setLocation(name) {
   stripes.visible = !level.meadow && location !== 'hall';
   measure();
   meadow(level);
-  if (built) {
+  if (built && result && !race) park();
+  else if (built) {
     const {geometry} = trail;  // in a running race it holds the flight so far
     build(...built);
     trail.geometry = geometry;
@@ -1510,7 +1512,7 @@ function watch() {
   }
 
   function select(key) {
-    if (key !== chosen) setLocation(HOME[key] || 'meadow');
+    if (key !== chosen) setLocation(HOME.get(key) || 'meadow');
     chosen = key;
     tracks.forEach((track, i) => $('list').children[i].setAttribute('aria-pressed', track.key === key));
     prepare(tracks.find(track => track.key === key), 0);
@@ -1537,7 +1539,7 @@ function watch() {
       $('start').focus();
     },
     wait(data) {
-      if (!chosen) setLocation(HOME[data.track] || 'meadow');  // a page opened in a race
+      if (!chosen) setLocation(HOME.get(data.track) || 'meadow');  // a page opened in a race
       chosen ||= data.track;
       gates_ = data.gates;
       prepare(data, data.seed);
@@ -1638,7 +1640,7 @@ if (LIVE) watch();
 else {
   try {
     result = await get('/result');
-    setLocation(HOME[result.track] || 'meadow');
+    setLocation(HOME.get(result.track) || 'meadow');
     park();
     list();
     describe();

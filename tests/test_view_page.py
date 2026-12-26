@@ -231,6 +231,19 @@ def test_location(browser, program):
     clean(page)
 
 
+def test_location_in_the_menu(browser, program):
+    page = open_page(browser, program[1], size=(320, 240))
+    page.keyboard.press("l")
+    draw(page)
+    switched = page.locator("#c").screenshot()
+    page.click("#list button >> nth=0")
+    expect(page.locator("#bar")).to_be_visible(timeout=WAIT)
+    page.keyboard.press("Escape")
+    draw(page)
+    assert page.locator("#c").screenshot() == switched
+    clean(page)
+
+
 def test_a_slow_computer_gets_a_lower_quality(browser, program):
     page = browser.new_page(viewport={"width": 320, "height": 240}, device_scale_factor=1)
     # hides that no graphics chip is here
