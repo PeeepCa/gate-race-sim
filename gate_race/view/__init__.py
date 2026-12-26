@@ -98,6 +98,7 @@ def make_server(result):
         "version": result["version"], "other": result["version"] != VERSION,
         "start": [*course.start.tolist(), course.start_yaw],
         "gates": [[*gate.center.tolist(), gate.yaw] for gate in course.gates],
+        "location": course.location,
         "races": [{name: race[name] for name in ("seed", "reason", "gates", "time")}
                   for race in result["races"]],
     }
@@ -213,17 +214,20 @@ def make_live_server(ask, tracks):
                 self.send_error(413)
                 return
             body = self.rfile.read(int(length))
-            track = None
+            choice = None
             if control == "start":
+                track = races = None
                 try:
-                    track = json.loads(body)["track"]
-                except (ValueError, KeyError, TypeError):
+                    data = json.loads(body)
+                    track, races = data["track"], data.get("races")
+                except (ValueError, KeyError, TypeError, AttributeError):
                     pass
-                if track not in tracks:
+                if track not in tracks or not (races is None or type(races) is int and 1 <= races <= 100):
                     self.send_error(400)
                     return
+                choice = track, races
             self.send(b"", "text/plain")
-            ask((control, track))
+            ask((control, choice))
 
     return ThreadingHTTPServer(("127.0.0.1", 0), Handler), publish
 

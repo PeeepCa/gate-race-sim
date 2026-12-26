@@ -202,7 +202,7 @@ def test_quality(browser, program):
         assert (shown(page), state(page)) == before
     page.reload()  # the choice stays, also in the menu
     expect(page.locator("#list button")).to_have_count(10, timeout=WAIT)
-    expect(page.locator("#quality2")).to_have_text("Quality: ultra")
+    expect(page.locator("#quality2")).to_have_value("ultra")
     page.keyboard.press("g")
     assert page.evaluate("viewer.quality") == "low"
     draw(page)
@@ -211,7 +211,7 @@ def test_quality(browser, program):
 
 def test_location(browser, program):
     page = open_page(browser, program[1], size=(320, 240))
-    expect(page.locator("#location2")).to_have_text("Location: meadow")
+    expect(page.locator("#location2")).to_have_value("meadow")
     page.click("#list button >> nth=0")
     expect(page.locator("#bar")).to_be_visible(timeout=WAIT)
     page.evaluate("viewer.seek(1)")
@@ -219,7 +219,7 @@ def test_location(browser, program):
     before, pictures = (shown(page), state(page)), set()
     for quality in "low", "medium", "high", "ultra":
         expect(page.locator("#quality")).to_have_text(f"Quality: {quality}")
-        for name in "hall", "night", "meadow":
+        for name in "hall", "night", "neon", "meadow":
             page.keyboard.press("l")
             expect(page.locator("#location")).to_have_text(f"Location: {name}")
             draw(page)
@@ -227,20 +227,26 @@ def test_location(browser, program):
             assert (shown(page), state(page)) == before
             pictures.add(page.locator("#c").screenshot())
         page.keyboard.press("g")
-    assert len(pictures) == 12
+    assert len(pictures) == 16
     clean(page)
 
 
 def test_location_in_the_menu(browser, program):
     page = open_page(browser, program[1], size=(320, 240))
-    page.keyboard.press("l")
+    expect(page.locator("#track")).to_be_hidden()  # only for a running program
+    page.select_option("#quality2", "medium")
+    assert page.evaluate("viewer.quality") == "medium"
+    page.select_option("#quality2", "low")
+    page.select_option("#location2", "hall")
+    assert page.evaluate("viewer.location") == "hall"
     draw(page)
-    switched = page.locator("#c").screenshot()
+    # The same moment again: the propellers have not turned.
+    picture = "viewer.draw(window.clock); document.getElementById('c').toDataURL()"
+    switched = page.evaluate(picture)
     page.click("#list button >> nth=0")
     expect(page.locator("#bar")).to_be_visible(timeout=WAIT)
     page.keyboard.press("Escape")
-    draw(page)
-    assert page.locator("#c").screenshot() == switched
+    assert page.evaluate(picture) == switched
     clean(page)
 
 
@@ -252,7 +258,7 @@ def test_a_slow_computer_gets_a_lower_quality(browser, program):
                          " return /renderer_info/.test(name) ? null : get.call(this, name); }"
                          ")(kind.prototype.getExtension);")
     page.goto(program[1])
-    expect(page.locator("#quality2")).to_have_text("Quality: medium", timeout=WAIT)
+    expect(page.locator("#quality2")).to_have_value("medium", timeout=WAIT)
     page.click("#list button >> nth=0", timeout=WAIT)
     expect(page.locator("#quality")).to_have_text("Quality: low", timeout=WAIT)
     page.close()

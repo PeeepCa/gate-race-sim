@@ -1,5 +1,6 @@
 {
   "name": "hall",
+  "location": "hall",
   "start": [0.0, 0.0, -1.5],
   "start_yaw": 0.0,
   "gates": [
