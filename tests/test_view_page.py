@@ -256,3 +256,19 @@ def test_a_slow_computer_gets_a_lower_quality(browser, program):
     page.click("#list button >> nth=0", timeout=WAIT)
     expect(page.locator("#quality")).to_have_text("Quality: low", timeout=WAIT)
     page.close()
+
+
+def test_ultra_draws_no_lines(browser, program):
+    page = open_page(browser, program[1], size=(600, 400))
+    for key in "gggl":  # ultra, in the hall
+        page.keyboard.press(key)
+    page.click("#list button >> nth=0")
+    expect(page.locator("#bar")).to_be_visible(timeout=WAIT)
+    page.evaluate("viewer.seek(1)")
+    draw(page)
+    shading = page.evaluate("viewer.shading()")
+    width, light = shading["width"], shading["light"]
+    # The empty floor at the left lower edge of the picture has no corner.
+    floor = [light[y * width + x] for y in range(shading["height"] // 5) for x in range(width // 4)]
+    assert min(floor) > 0.95
+    clean(page)

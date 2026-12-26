@@ -54,7 +54,7 @@ On `hard` it passed 2 of 12 gates in every race. The likely reason: after a shar
 
 - Tried by hand on Linux x86-64; on a MacBook Pro M2 only the view.
 - macOS and Windows: checked automatically on GitHub: installation, a stored result and one race.
-- High quality of the view is smooth on a MacBook Pro M2. The speed of ultra on a real graphics chip is not known yet.
+- High quality of the view is smooth on a MacBook Pro M2. A first version of ultra ran there at about 30 pictures a second; it has been made faster since, but not measured there again.
 - The hall's walls and the masts are only drawn. The drone cannot hit them.
 - The example program flies only the one-gate practice track.
 - The pilot's camera images are simple: gates before a patterned background.
