@@ -47,7 +47,7 @@ def test_order(tmp_path):
         "d": entry("other", [12.0] * 10, track="hard", version="0.0.9"),
     }
     page = table(tmp_path, **files)
-    assert page.index("## easy") < page.index("## medium") < page.index("## hard")
+    assert page.index("## easy") < page.index("## medium") < page.index("## hard") < page.index("## hall")
     assert "camera" in page.split("## easy")[0]
     assert rows(page, "easy") == [
         ["1", "`www.x.com _y_`", "9", "21.000", "0.1.0", "[`c.json`](c.json)"],
@@ -71,7 +71,7 @@ def test_equal_ranks_and_no_finished_race(tmp_path):
 
 def test_empty_folder(tmp_path):
     page = table(tmp_path)
-    assert all(rows(page, track) == [] for track in ("easy", "medium", "hard"))
+    assert all(rows(page, track) == [] for track in ("easy", "medium", "hard", "hall"))
 
 
 @pytest.mark.parametrize("name, text", [

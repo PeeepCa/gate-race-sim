@@ -33,6 +33,7 @@ class Course:
     start: np.ndarray
     start_yaw: float
     gates: tuple[Gate, ...]
+    location: str = "meadow"  # what the view draws around it
 
 
 def _distance2(p, q, lo, hi):

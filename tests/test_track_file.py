@@ -64,6 +64,24 @@ def test_gates_too_near(tmp_path):
     refused(tmp_path, changed(center=[13.9, 0, -2]), "gate 2", "less than 4 m from gate 1")
 
 
+def test_a_gate_straight_above_another(tmp_path):
+    path = tmp_path / "track.json"
+    gates = [{"center": [10, 0, -4.05], "yaw": 0}, {"center": [10, 0, -1.35], "yaw": 3.14}]
+    path.write_text(json.dumps({**GOOD, "gates": gates}))
+    assert len(load(str(path))[1].gates) == 2
+    gates[0]["center"][2] = -4.0  # the frames overlap
+    refused(tmp_path, json.dumps({**GOOD, "gates": gates}), "gate 2", "less than 4 m from gate 1")
+
+
+def test_location(tmp_path):
+    path = tmp_path / "track.json"
+    path.write_text(json.dumps({**GOOD, "location": "night"}))
+    assert load(str(path))[1].location == "night"
+    assert (load("easy")[1].location, load("hall")[1].location) == ("meadow", "hall")
+    for wrong in "moon", 3, ["hall"]:
+        refused(tmp_path, json.dumps({**GOOD, "location": wrong}), "'location' must be one of")
+
+
 def test_no_gate(tmp_path):
     refused(tmp_path, json.dumps({**GOOD, "gates": []}), "at least one gate")
 
@@ -79,6 +97,7 @@ def test_missing_file(tmp_path):
 
 @pytest.mark.parametrize("name, count, turn, low, high", [
     ("easy", 8, 30, 1.5, 3.0), ("medium", 10, 60, 1.35, 4.0), ("hard", 12, 90, 1.35, 5.0),
+    ("hall", 10, 70, 1.35, 4.0),
 ])
 def test_limits_of_our_tracks(name, count, turn, low, high):
     loaded, course = load(name)
@@ -104,7 +123,7 @@ def test_limits_of_our_tracks(name, count, turn, low, high):
 
 
 @pytest.mark.parametrize("seed", range(3))
-@pytest.mark.parametrize("name", ["easy", "medium", "hard"])
+@pytest.mark.parametrize("name", ["easy", "medium", "hard", "hall"])
 def test_the_test_pilot_finishes(name, seed):
     course = load(name)[1]
     drone, tracker, pilot = link(seed, course), Tracker(course), Pilot(course)

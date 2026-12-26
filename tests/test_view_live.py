@@ -94,16 +94,18 @@ def test_controls(web):
     key = page_key(httpd)
     for body in None, "easy", "[]", '{"track": "../x.json"}', '{"track": ["easy"]}':
         assert post(httpd, "/control/start", body, key) == 400, body
+    for races in 0, 101, -1, 1.5, "2", True, [1]:
+        assert post(httpd, "/control/start", json.dumps({"track": "easy", "races": races}), key) == 400, races
     assert post(httpd, "/control/start", "x" * 100_000, key) == 413
     assert post(httpd, "/control/other", key=key) == 404
     assert asked == []
-    assert post(httpd, "/control/start", '{"track": "easy"}', key) == 200
+    assert post(httpd, "/control/start", '{"track": "easy", "races": 5}', key) == 200
     for path in "/control/restart", "/control/menu", "/exit":
         assert post(httpd, path, key=key) == 200
     deadline = time.perf_counter() + 5
     while len(asked) < 4 and time.perf_counter() < deadline:  # the answer goes out before the button counts
         time.sleep(0.01)
-    assert asked == [("start", "easy"), ("restart", None), ("menu", None), ("exit", None)]
+    assert asked == [("start", ("easy", 5)), ("restart", None), ("menu", None), ("exit", None)]
 
 
 def test_a_late_page_gets_the_present_situation(web):
@@ -304,7 +306,7 @@ def test_nothing_before_start_and_exit_in_a_race(tmp_path):
     try:
         events = Events(program.port)
         menu = events.until("menu")
-        assert [track["key"] for track in menu["tracks"]] == ["easy", "medium", "hard"]
+        assert [track["key"] for track in menu["tracks"]] == ["easy", "medium", "hard", "hall"]
         assert menu["chosen"] == "easy"
         program.client.settimeout(2)
         with pytest.raises((TimeoutError, socket.timeout)):
@@ -334,6 +336,26 @@ def test_exit_in_a_race_goes_to_the_menu(tmp_path):
         program.end()
         events.close()
     finally:
+        program.kill()
+
+
+def test_races_from_the_menu_and_a_folder_of_tracks():
+    program = Program("--tracks", str(ROOT / "examples"), track=None)
+    faller = Faller(program.client)
+    try:
+        events = Events(program.port)
+        menu = events.until("menu")
+        assert [track["key"] for track in menu["tracks"]][4:] == [PRACTICE]
+        assert [track["location"] for track in menu["tracks"]] == ["meadow"] * 3 + ["hall", "meadow"]
+        assert menu["ranked"] is False
+        program.post("/control/start", json.dumps({"track": PRACTICE, "races": 2}))
+        assert events.until("wait")["races"] == 2
+        assert events.until("series")["races"] == 2
+        program.post("/exit")
+        assert "race 2/2" in program.end()
+        events.close()
+    finally:
+        faller.over = True
         program.kill()
 
 
@@ -406,16 +428,22 @@ def test_page(browser, tmp_path):  # noqa: F811
     client = None
     try:
         page = open_live(browser, program, (900, 560))
-        buttons = page.locator("#list button")
-        expect(buttons).to_have_count(4)
-        expect(buttons.nth(3)).to_contain_text("practice.json")
-        expect(buttons.nth(3)).to_have_attribute("aria-pressed", "true")
+        choices = page.locator("#track option")
+        expect(choices).to_have_count(5)
+        expect(choices.nth(4)).to_have_text("practice, 1 gate")
+        expect(page.locator("#track")).to_have_value(PRACTICE)
+        expect(page.locator("#races")).to_be_disabled()  # a result file has the races of --seeds
+        page.select_option("#track", "hall")
+        expect(page.locator("#location2")).to_have_value("hall")
+        page.keyboard.press("5")
+        expect(page.locator("#track")).to_have_value(PRACTICE)
+        expect(page.locator("#location2")).to_have_value("meadow")
         page.screenshot(path="/tmp/view-t9-menu.png")
         page.click("#start")
         expect(page.locator("#done")).to_contain_text("Waiting for your program")
         expect(page.locator("#round")).to_have_text("race 1 of 1, seed 0")
         expect(page.locator("#bar button:visible")).to_have_text(
-            ["Restart", "Camera: chase", "Quality: low", "Exit"])
+            ["Restart", "Camera: chase", "Quality: low", "Location: meadow", "Exit"])
         client = client_of(program, 100)
         until(page, "viewer.state.time > 1.2")
         page.screenshot(path="/tmp/view-t9.png")

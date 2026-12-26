@@ -35,7 +35,9 @@ def main():
                                      epilog="also: gate-race verify FILE, gate-race table FOLDER, "
                                             "gate-race view FILE")
     parser.add_argument("--version", action="version", version=VERSION)
-    parser.add_argument("--track", help="easy, medium, hard or a track file")
+    parser.add_argument("--track", help="easy, medium, hard, hall or a track file")
+    parser.add_argument("--tracks", type=Path, metavar="FOLDER",
+                        help="offer the track files of a folder in the menu too")
     parser.add_argument("--seeds", type=int, default=1, metavar="N",
                         help="fly seeds 0 to N-1, one race each (default: 1)")
     parser.add_argument("--team", help="team name for the result file")
@@ -70,6 +72,10 @@ def _race(parser, args):
     try:
         # By what Start sends: our tracks for the view, and the one of --track.
         tracks = {} if args.no_view else {t: track_file.load(t) for t in track_file.NAMES}
+        if args.tracks is not None:
+            if not args.tracks.is_dir():
+                parser.error(f"--tracks: there is no folder {args.tracks}")
+            tracks |= {str(path): track_file.load(path) for path in sorted(args.tracks.glob("*.json"))}
         if args.track is not None:
             tracks[args.track] = track_file.load(args.track)
         host = socket.gethostbyname(args.host)  # once, not for every packet
@@ -145,7 +151,8 @@ def _series(args, name, course, host, live=None):
 def _scene(course):
     """What the page needs to build a course."""
     return {"start": [*course.start.tolist(), course.start_yaw],
-            "gates": [[*gate.center.tolist(), gate.yaw] for gate in course.gates]}
+            "gates": [[*gate.center.tolist(), gate.yaw] for gate in course.gates],
+            "location": course.location}
 
 
 def _view(args, tracks, host):
@@ -161,13 +168,15 @@ def _view(args, tracks, host):
         while control != "exit":
             if control == "menu":
                 live.tell("menu", {
-                    "chosen": chosen, "seeds": args.seeds,
-                    "tracks": [{"key": key, "label": Path(key).name, **_scene(course)}
+                    "chosen": chosen, "seeds": args.seeds, "ranked": args.out is not None,
+                    "tracks": [{"key": key, "label": Path(key).stem, **_scene(course)}
                                for key, (_, course) in tracks.items()]})
                 control = None
-            asked, track = live.control()
+            asked, choice = live.control()
             if asked == "start" and control is None:
-                chosen = track
+                chosen, races = choice
+                if args.out is None and races is not None:  # a result has the races of --seeds
+                    args.seeds = races
             elif not (asked == "restart" and control == "done"):
                 if asked in ("menu", "exit"):
                     control = asked
