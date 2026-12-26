@@ -79,6 +79,7 @@ def test_missing_file(tmp_path):
 
 @pytest.mark.parametrize("name, count, turn, low, high", [
     ("easy", 8, 30, 1.5, 3.0), ("medium", 10, 60, 1.35, 4.0), ("hard", 12, 90, 1.35, 5.0),
+    ("hall", 10, 70, 1.35, 4.0),
 ])
 def test_limits_of_our_tracks(name, count, turn, low, high):
     loaded, course = load(name)
@@ -104,7 +105,7 @@ def test_limits_of_our_tracks(name, count, turn, low, high):
 
 
 @pytest.mark.parametrize("seed", range(3))
-@pytest.mark.parametrize("name", ["easy", "medium", "hard"])
+@pytest.mark.parametrize("name", ["easy", "medium", "hard", "hall"])
 def test_the_test_pilot_finishes(name, seed):
     course = load(name)[1]
     drone, tracker, pilot = link(seed, course), Tracker(course), Pilot(course)

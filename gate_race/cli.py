@@ -35,7 +35,7 @@ def main():
                                      epilog="also: gate-race verify FILE, gate-race table FOLDER, "
                                             "gate-race view FILE")
     parser.add_argument("--version", action="version", version=VERSION)
-    parser.add_argument("--track", help="easy, medium, hard or a track file")
+    parser.add_argument("--track", help="easy, medium, hard, hall or a track file")
     parser.add_argument("--seeds", type=int, default=1, metavar="N",
                         help="fly seeds 0 to N-1, one race each (default: 1)")
     parser.add_argument("--team", help="team name for the result file")
