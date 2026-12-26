@@ -9,7 +9,7 @@ import numpy as np
 from gate_race.course import CLEARANCE, DRONE_RADIUS, OUTER, Course, Gate
 
 TRACKS = Path(__file__).parent / "tracks"
-NAMES = ("easy", "medium", "hard")
+NAMES = ("easy", "medium", "hard", "hall")
 
 
 def _number(value):

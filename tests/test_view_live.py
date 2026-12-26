@@ -304,7 +304,7 @@ def test_nothing_before_start_and_exit_in_a_race(tmp_path):
     try:
         events = Events(program.port)
         menu = events.until("menu")
-        assert [track["key"] for track in menu["tracks"]] == ["easy", "medium", "hard"]
+        assert [track["key"] for track in menu["tracks"]] == ["easy", "medium", "hard", "hall"]
         assert menu["chosen"] == "easy"
         program.client.settimeout(2)
         with pytest.raises((TimeoutError, socket.timeout)):
@@ -407,15 +407,15 @@ def test_page(browser, tmp_path):  # noqa: F811
     try:
         page = open_live(browser, program, (900, 560))
         buttons = page.locator("#list button")
-        expect(buttons).to_have_count(4)
-        expect(buttons.nth(3)).to_contain_text("practice.json")
-        expect(buttons.nth(3)).to_have_attribute("aria-pressed", "true")
+        expect(buttons).to_have_count(5)
+        expect(buttons.nth(4)).to_contain_text("practice.json")
+        expect(buttons.nth(4)).to_have_attribute("aria-pressed", "true")
         page.screenshot(path="/tmp/view-t9-menu.png")
         page.click("#start")
         expect(page.locator("#done")).to_contain_text("Waiting for your program")
         expect(page.locator("#round")).to_have_text("race 1 of 1, seed 0")
         expect(page.locator("#bar button:visible")).to_have_text(
-            ["Restart", "Camera: chase", "Quality: low", "Exit"])
+            ["Restart", "Camera: chase", "Quality: low", "Location: meadow", "Exit"])
         client = client_of(program, 100)
         until(page, "viewer.state.time > 1.2")
         page.screenshot(path="/tmp/view-t9.png")

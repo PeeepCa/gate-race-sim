@@ -35,7 +35,7 @@ def main():
                                      epilog="also: gate-race verify FILE, gate-race table FOLDER, "
                                             "gate-race view FILE")
     parser.add_argument("--version", action="version", version=VERSION)
-    parser.add_argument("--track", help="easy, medium, hard or a track file")
+    parser.add_argument("--track", help="easy, medium, hard, hall or a track file")
     parser.add_argument("--seeds", type=int, default=1, metavar="N",
                         help="fly seeds 0 to N-1, one race each (default: 1)")
     parser.add_argument("--team", help="team name for the result file")
@@ -105,7 +105,7 @@ def _series(args, name, course, host, live=None):
         if live:
             view["live"] = live
             live.tell("wait", {**_scene(course), "race": seed + 1, "races": args.seeds,
-                               "seed": seed, "last": last})
+                               "seed": seed, "last": last, "track": name})
         race = server.race(course, seed, host, args.mavlink_port, args.vision_port, **view)
         if live and (asked := live.take()):
             if race and seed == args.seeds - 1:  # the series is complete: it is kept
