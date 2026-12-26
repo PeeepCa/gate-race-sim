@@ -379,7 +379,7 @@ It shows the drone, the gates, the time, the gates passed and the speed. There a
 | low | simple trees, plain grass, one pixel per point | slow computers |
 | medium | grass, leafy trees, clouds | most laptops |
 | high | more grass, finer leaves and shadows, full resolution, reflections on the floor of the hall | a good graphics chip |
-| ultra | as high, with darker corners, glowing lights and motion blur, as from a film camera | a strong graphics chip |
+| ultra | as high at 1.5 times the page's resolution, with darker corners, glowing lights and motion blur, as from a film camera | a strong graphics chip |
 
 **Location.** The button Location changes the surroundings: `meadow`, `hall` (indoors) or `night` (floodlights and glowing gates). The track `hall` starts in the hall, the others on the meadow. Every track can be watched in every location. The surroundings are only drawn: the drone cannot hit a wall or a mast, and the images for your program stay the same.
 
