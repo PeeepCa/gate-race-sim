@@ -425,7 +425,7 @@ The result file is JSON: simulator version, track, team, seeds, and for each rac
 - the end, gates or time of a race differ from the replay;
 - the checksum does not match the commands;
 - the simulator version is not the same as yours;
-- it does not have seeds 0 to 9, or the track is not one of the three;
+- it does not have seeds 0 to 9, or the track is not one of the four;
 - the simulator ran more than **0.1 s late** in any race (close other programs and try again);
 - the file has a wrong form or is larger than 20 MB.
 

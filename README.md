@@ -40,16 +40,16 @@ Everything you need to write your program is in the **[guide](docs/GUIDE.md)**.
 
 The table of checked results is in [results/README.md](results/README.md). To add your team, see [send a result](docs/GUIDE.md#15-results).
 
-Our own measurement with version 0.3.0: our camera autopilot (not included here), at 8 m/s, on a 4-core computer, 10 races per track. On every track it flew without knowing the course; on two tracks it also flew with the gate positions from the track file, as the team `autopilot-known-track`.
+Our own measurement with version 0.3.0: our camera autopilot (not included here), at 8 m/s, on a 4-core computer, 10 races per track. The races on unknown tracks are from 2026-12-27, the others from 2026-12-26, with an older autopilot. On every track it flew without knowing the course; on two tracks it also flew with the gate positions from the track file, as the team `autopilot-known-track`.
 
 | track | finished, track unknown | mean time | finished, track known | mean time |
 | --- | --- | --- | --- | --- |
-| easy | 10 of 10 | 13.0 s | not flown | - |
-| medium | 10 of 10 | 17.0 s | not flown | - |
-| hard | 0 of 10 | - | 10 of 10 | 20.2 s |
-| hall | 7 of 10 | 15.9 s | 10 of 10 | 14.0 s |
+| easy | 10 of 10 | 14.1 s | not flown | - |
+| medium | 10 of 10 | 17.2 s | not flown | - |
+| hard | 9 of 10 | 24.7 s | 10 of 10 | 20.2 s |
+| hall | 9 of 10 | 16.0 s | 10 of 10 | 14.0 s |
 
-On `hard` it passed 2 of 12 gates in every race. The likely reason: after a sharp turn, the third gate is at the edge of the camera's view or outside it. The track can be flown: a simple test pilot that knows its exact position finishes it.
+The two failed races: on `hard` it hit a gate after 2 of 12 gates, in the hall the ground after 4 of 10.
 
 ## Present limits
 
