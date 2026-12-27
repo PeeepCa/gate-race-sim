@@ -356,7 +356,7 @@ A track is a JSON file:
 | `gates` | at least one, in flying order |
 | `center` | middle of the opening [north, east, down] in m |
 | `yaw` | the direction in which the gate is flown through, rad |
-| `location` | may be left out: where the view shows the track, `meadow`, `hall`, `night` or `neon` |
+| `location` | may be left out: where the view shows the track, `meadow`, `hall`, `night` or `blocks` |
 
 All numbers must be finite. The lower edge of a gate must not be below the ground (centre at least 1.35 m high). Two gate centres must be at least 4 m apart; only a gate straight above another one may be nearer, 2.7 m. A bad file is refused with one line that names the fault.
 
@@ -384,7 +384,7 @@ It shows the drone, the gates, the time, the gates passed and the speed. There a
 | high | more grass, finer leaves and shadows, full resolution, reflections on the floor of the hall | a good graphics chip |
 | ultra | as high at 1.5 times the page's resolution, with darker corners, glowing lights and motion blur, as from a film camera | a strong graphics chip |
 
-**Location.** The surroundings: `meadow`, `hall` (indoors), `night` (floodlights and glowing gates) or `neon` (a dark world with beams of light, glowing red gates and a blue line through them). Each track opens in its own location: `hall` in the hall, your own in the `location` of its file, the others on the meadow. Every track can be watched in every location. The surroundings are only drawn: the drone cannot hit a wall or a mast, and the images for your program stay the same.
+**Location.** The surroundings: `meadow`, `hall` (indoors), `night` (floodlights and glowing gates) or `blocks` (a nearly black world of outlined grey blocks, red gates with white marks and a see-through blue line through them). Each track opens in its own location: `hall` in the hall, your own in the `location` of its file, the others on the meadow. Every track can be watched in every location. The surroundings are only drawn: the drone cannot hit a wall or a mast, and the images for your program stay the same.
 
 If you did not choose, and a race runs below 25 pictures a second for 4 s, the view changes to low by itself. The quality changes nothing in the race or in the images that your program gets. But a computer that is too busy can make the simulator late: then take a lower quality or `--no-view`.
 
@@ -399,7 +399,7 @@ If you did not choose, and a race runs below 25 pictures a second for 4 s, the v
 | Restart | R | without `--out`: fly this race again. With `--out`: begin again at race 1. After a series: fly all again |
 | Camera | C | change the camera |
 | Quality (menu and race) | G | change between low, medium, high and ultra |
-| Location (menu and race) | L | change between meadow, hall, night and neon |
+| Location (menu and race) | L | change between meadow, hall, night and blocks |
 | Exit (in a race) | Esc | back to the menu; the series is given up |
 | Exit (in the menu) | Q | end the program |
 

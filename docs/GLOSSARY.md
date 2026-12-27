@@ -11,7 +11,7 @@ One line per project term, so agents and humans use the same words:
 - lateness: how far the physics ran behind real time at most; above 0.1 s a result is refused
 - view: the local web page that shows the race in 3D
 - quality: how much the view draws: low, medium, high or ultra; it changes nothing in the race
-- location: the surroundings that the view draws: meadow, hall, night or neon; it changes nothing in the race
+- location: the surroundings that the view draws: meadow, hall, night or blocks; it changes nothing in the race
 - practice track: the one-gate track that the example program can finish
 - source: the autopilot's repository, from which the first files are copied
 - seed: the number of a race; it sets mass, thrust, drag, sensor errors and the background

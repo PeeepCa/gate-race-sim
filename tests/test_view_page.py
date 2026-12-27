@@ -219,7 +219,7 @@ def test_location(browser, program):
     before, pictures = (shown(page), state(page)), set()
     for quality in "low", "medium", "high", "ultra":
         expect(page.locator("#quality")).to_have_text(f"Quality: {quality}")
-        for name in "hall", "night", "neon", "meadow":
+        for name in "hall", "night", "blocks", "meadow":
             page.keyboard.press("l")
             expect(page.locator("#location")).to_have_text(f"Location: {name}")
             draw(page)

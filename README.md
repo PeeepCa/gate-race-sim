@@ -1,12 +1,12 @@
 # gate-race-sim
 
-A simulator for drones that race through gates by themselves. Your program gets camera images and motion data over the network (MAVLink 2 and JPEG over UDP) and sends back thrust and body rates. The drone flies with numbers [measured on real racing drones](docs/PHYSICS.md). You watch the flight in 3D in your browser, in four qualities and four locations: a meadow, an indoor hall, the night and a neon world. You can train on four tracks of different difficulty or on your own, race after race, and send your result to a public table.
+A simulator for drones that race through gates by themselves. Your program gets camera images and motion data over the network (MAVLink 2 and JPEG over UDP) and sends back thrust and body rates. The drone flies with numbers [measured on real racing drones](docs/PHYSICS.md). You watch the flight in 3D in your browser, in four qualities and four locations: a meadow, an indoor hall, the night and a dark world of blocks. You can train on four tracks of different difficulty or on your own, race after race, and send your result to a public table.
 
 ![The view: the drone before a gate on the meadow](docs/view.jpg)
 
-| indoor hall | night | neon |
+| indoor hall | night | blocks |
 | --- | --- | --- |
-| ![The drone in the hall, with lamps and glowing gates](docs/hall.jpg) | ![Glowing gates and floodlights at night](docs/night.jpg) | ![Beams of light, red gates and a blue line in the dark](docs/neon.jpg) |
+| ![The drone in the hall, with lamps and glowing gates](docs/hall.jpg) | ![Glowing gates and floodlights at night](docs/night.jpg) | ![Outlined dark blocks, red gates with white marks and a blue line](docs/blocks.jpg) |
 
 ## Quick start
 

@@ -169,12 +169,12 @@ const LEVELS = {
   ultra: {name: 'ultra', ratio: 1.5, shadow: 4096, meadow: true, tufts: 110000, reach: 30, cards: 420, shiny: true, film: true},
 };
 let level = LEVELS.low;
-const LOCATIONS = ['meadow', 'hall', 'night', 'neon'];
+const LOCATIONS = ['meadow', 'hall', 'night', 'blocks'];
 let location = 'meadow';
 
 const SUN = new T.Vector3(30, 27, 17);
 const wind = {value: 0}, middle = {value: new T.Vector2()};
-const HAZE = new T.Color('#c4d6df'), DARK = new T.Color('#0a121d'), VOID = new T.Color('#04050c');
+const HAZE = new T.Color('#c4d6df'), DARK = new T.Color('#0a121d'), VOID = new T.Color('#070707');
 const LAMPS = 16;
 const lampAt = {value: Array.from({length: LAMPS}, () => new T.Vector4())}, lampColor = {value: Array.from({length: LAMPS}, () => new T.Color())};
 const mirror = {value: null}, mirrorAt = {value: new T.Matrix4()}, polish = {value: 0}, night = {value: 0};
@@ -609,25 +609,11 @@ const fine = new T.Group();
 }
 drone.add(fine);
 
-// ---- The hall, the night and neon. Only drawn, nothing of them can be hit. ----
+// ---- The hall, the night and the blocks. Only drawn, nothing of them can be hit. ----
 
-// A floor that mirrors the room above it
-const shiny = more => altered(new T.MeshStandardMaterial({roughness: .5, envMapIntensity: .5, ...more}),
-  ['vertexShader', '#include <common>', '#include <common>\nvarying vec3 place;'],
-  ['vertexShader', '#include <begin_vertex>', '#include <begin_vertex>\nplace = (modelMatrix * vec4(position, 1.)).xyz;'],
-  ['fragmentShader', '#include <common>', `#include <common>
-    varying vec3 place; uniform vec4 lampAt[LAMPS]; uniform vec3 lampColor[LAMPS];
-    uniform sampler2D mirror; uniform mat4 mirrorAt; uniform float polish;` + NOISE + FALL],
-  ['fragmentShader', '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-    totalEmissiveRadiance += diffuseColor.rgb * fall(place);
-    if (polish > 0.) {
-      vec4 seen = mirrorAt * vec4(place, 1.);
-      float worn = fbm(place.xz * .7), steep = 1. - clamp(dot(normalize(vViewPosition), normal), 0., 1.);
-      vec2 ripple = (vec2(noise(place.xz * 3.), noise(place.xz * 3. + 9.)) - .5) * .006;
-      vec3 back = textureLod(mirror, seen.xy / seen.w + ripple, .6 + 3. * worn).rgb;
-      totalEmissiveRadiance += min(back, vec3(6.)) * (.09 + .75 * pow(steep, 3.)) * (1.05 - .5 * worn);
-    }`]);
-const concrete = shiny({map: picture(1024, (pen, size) => {
+// ---- The hall and the night. Only drawn, nothing of them can be hit. ----
+
+const concrete = altered(new T.MeshStandardMaterial({roughness: .5, envMapIntensity: .5, bumpScale: .4, map: picture(1024, (pen, size) => {
     pen.fillStyle = '#7f8487';
     pen.fillRect(0, 0, size, size);
     for (let i = 0; i < 160; i++) {  // stains
@@ -658,62 +644,120 @@ const concrete = shiny({map: picture(1024, (pen, size) => {
     pen.fillStyle = '#3a3d3f';
     pen.fillRect(0, 0, size, 3);  // joints between the slabs
     pen.fillRect(0, 0, 3, size);
-  }, COLOR)});
+  }, COLOR)}),
+  ['vertexShader', '#include <common>', '#include <common>\nvarying vec3 place;'],
+  ['vertexShader', '#include <begin_vertex>', '#include <begin_vertex>\nplace = (modelMatrix * vec4(position, 1.)).xyz;'],
+  ['fragmentShader', '#include <common>', `#include <common>
+    varying vec3 place; uniform vec4 lampAt[LAMPS]; uniform vec3 lampColor[LAMPS];
+    uniform sampler2D mirror; uniform mat4 mirrorAt; uniform float polish;` + NOISE + FALL],
+  ['fragmentShader', '#include <emissivemap_fragment>', `
+    totalEmissiveRadiance += diffuseColor.rgb * fall(place);
+    if (polish > 0.) {
+      vec4 seen = mirrorAt * vec4(place, 1.);
+      float worn = fbm(place.xz * .7), steep = 1. - clamp(dot(normalize(vViewPosition), normal), 0., 1.);
+      vec2 ripple = (vec2(noise(place.xz * 3.), noise(place.xz * 3. + 9.)) - .5) * .006;
+      vec3 back = textureLod(mirror, seen.xy / seen.w + ripple, .6 + 3. * worn).rgb;
+      totalEmissiveRadiance += min(back, vec3(6.)) * (.09 + .75 * pow(steep, 3.)) * (1.05 - .5 * worn);
+    }`]);
 
-// ---- Neon: a dark world with a glowing net as floor, beams of light and a blue line through the gates. ----
+// ---- Blocks: a nearly black world of outlined grey blocks and a see-through blue line through the gates. ----
 
-const net = shiny({color: '#05060d', roughness: 1, emissive: '#2440ff', emissiveIntensity: .5, emissiveMap: picture(256, (pen, size) => {
-  pen.fillStyle = '#000';
+const tiles = new T.MeshBasicMaterial({map: picture(256, (pen, size) => {
+  pen.fillStyle = '#0d0d0d';
   pen.fillRect(0, 0, size, size);
-  pen.strokeStyle = '#fff';
-  pen.lineWidth = 3;
-  pen.strokeRect(0, 0, size, size);
+  pen.fillStyle = '#171717';
+  pen.fillRect(0, 0, size / 2, size / 2);
+  pen.fillRect(size / 2, size / 2, size / 2, size / 2);
+  pen.strokeStyle = '#3c3c3c';
+  pen.strokeRect(0, 0, size / 2, size / 2);
+  pen.strokeRect(size / 2, size / 2, size / 2, size / 2);
 }, COLOR)});
-const beam = (tone, more) => new T.MeshStandardMaterial({color: '#000', emissive: tone, ...more});
-const BEAMS = [beam('#ff1030'), beam('#1c50ff')], RAYS = [beam('#ff1030', {fog: false}), beam('#1c50ff', {fog: false})];
-const band = new T.MeshBasicMaterial({color: '#1450ff', transparent: true, opacity: .55, side: T.DoubleSide, depthWrite: false});
+const stone = new T.MeshBasicMaterial({vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1});
+const outline = new T.LineBasicMaterial({vertexColors: true});
+const band = new T.MeshBasicMaterial({color: '#0a82aa', transparent: true, opacity: .45, side: T.DoubleSide, depthWrite: false});
+const rail = new T.MeshBasicMaterial({color: '#28dcfa'});
+// The red of the gates with white marks: small random blocks, like writing
+const marks = picture(512, (pen, size) => {
+  pen.fillStyle = '#d92b12';
+  pen.fillRect(0, 0, size, size);
+  pen.fillStyle = '#f4f4f0';
+  let seed = 5;
+  const random = () => (seed = (seed * 16807 + 7) % 2147483647) / 2147483647, dot = size / 90;
+  const word = (x, y, wide, tall, scale) => {
+    for (let i = 0; i < wide; i++) for (let j = 0; j < tall; j++)
+      if (i % 5 < 4 && random() < .62) pen.fillRect(x + i * dot * scale, y + j * dot * scale, dot * scale + .5, dot * scale + .5);
+  };
+  for (const x of [5, 58]) word(x * dot, 5 * dot, 14, 5, 2);
+  for (const x of [8, 37, 64]) word(x * dot, 78 * dot, 14, 5, 1.3);
+  for (const x of [5, 77]) for (let y = 24; y < 68; y += 11) word(x * dot, y * dot, 4, 4, 2);
+}, COLOR);
+marks.repeat.set(1 / 2.65, 1 / 2.65);
+marks.offset.set(.5, .5);
 
-function neon(points, course, start) {
-  const all = new T.Group(), around = new T.Box3().setFromPoints(points), middle = around.getCenter(new T.Vector3());
-  const size = around.getSize(new T.Vector3()), wide = Math.max(size.x, size.z) + 260;
-  const shape = new T.PlaneGeometry(wide, wide).rotateX(-Math.PI / 2);
-  shape.attributes.uv.array.forEach((value, i, uv) => uv[i] = value * wide / 4);
-  floor = new T.Mesh(shape, net);
+const colored = (at, tones, index = null) => {
+  const shape = new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(at, 3));
+  shape.setAttribute('color', new T.Float32BufferAttribute(tones, 3));
+  return shape.setIndex(index);
+};
+const SIDES = [[0, 1, 2, .5], [0, 2, 1, .75], [1, 2, 0, 1]];  // across, up, out of the face, brightness
+
+function blocks(near, course, start, seed) {
+  const random = () => (seed = (seed * 16807 + 7) % 2147483647) / 2147483647, grey = value => new T.Color(value, value, value).convertSRGBToLinear().r;
+  const all = new T.Group(), around = new T.Box3().setFromPoints(near), middle = around.getCenter(new T.Vector3());
+  const span = around.getSize(new T.Vector3()), wide = Math.max(span.x, span.z) + 400;
+  const plane = new T.PlaneGeometry(wide, wide).rotateX(-Math.PI / 2);
+  plane.attributes.uv.array.forEach((value, i, uv) => uv[i] = value * wide / 5);
+  floor = new T.Mesh(plane, tiles);
   floor.position.set(middle.x, 0, middle.z);
   all.add(floor);
-  // Pairs of leaning beams beside the way, a pair every 7 m, none near another part of the course
-  const sides = [[], []];
-  for (let i = 3; i < points.length - 1; i += 7) {
-    const ahead = points[i + 1].clone().sub(points[i - 1]).setY(0).normalize();
-    for (const side of [1, -1]) {
-      const x = points[i].x - ahead.z * side * 7, z = points[i].z + ahead.x * side * 7;
-      if (points.some(p => Math.hypot(p.x - x, p.z - z) < 5)) continue;
-      sides[side > 0 ? 0 : 1].push([x, points[i].y + 1, z, .09, 9, .09, side * .5, Math.atan2(-ahead.x, -ahead.z)]);
+  const at = [], tones = [], index = [], ends = [], lights = [], solid = new T.Box3(), size = new T.Vector3(), spot = new T.Vector3();
+  const rectangle = (corners, tone) => corners.forEach((corner, i) => {
+    ends.push(...corner, ...corners[(i + 1) % 4]);
+    lights.push(...Array(6).fill(tone));
+  });
+  for (let i = 0; i < 900; i++) {
+    const base = near[Math.floor(random() * near.length)], angle = random() * 6.283, away = 8 + 90 * random() ** 1.5, scale = .7 + away / 22;
+    size.set(1.2 + random() * 5, 1 + random() * 5.5, 1.2 + random() * 5).multiplyScalar(scale);
+    spot.set(base.x + Math.cos(angle) * away, Math.max(size.y / 2, base.y + (random() - .45) * (12 + away * .8)), base.z + Math.sin(angle) * away);
+    solid.setFromCenterAndSize(spot, size);
+    if (near.some(p => solid.distanceToPoint(p) < 5)) continue;  // free air around the course
+    const shade = .03 + random() * .11, line = .2 + random() * .28, half = size.clone().multiplyScalar(.5).toArray(), center = spot.toArray();
+    for (const [u, v, w, bright] of SIDES) for (const side of [1, -1]) {
+      const face = (a, b, out = 1) => [[-a, -b], [a, -b], [a, b], [-a, b]].map(([x, y]) => {
+        const corner = [...center];
+        corner[u] += x * half[u];
+        corner[v] += y * half[v];
+        corner[w] += side * out * half[w];
+        return corner;
+      });
+      const first = at.length / 3, corners = face(1, 1);
+      at.push(...corners.flat());
+      tones.push(...Array(12).fill(grey(shade * bright)));
+      index.push(...((side > 0) === (w !== 1) ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]).map(corner => first + corner));
+      if (w === 2) rectangle(corners, grey(line));
+      else if (w === 0) for (const k of [0, 2]) {  // the four edges that the two fronts do not have
+        ends.push(...corners[k], ...corners[k + 1]);
+        lights.push(...Array(6).fill(grey(line)));
+      }
+      if (w !== 1) for (let n = Math.floor(random() * 3); n > 0; n--) rectangle(face(.2 + random() * .6, .2 + random() * .6, 1.002), grey(line * .66));
     }
   }
-  // Fans of rays far away
-  const rays = [[], []], far = Math.hypot(size.x, size.z) / 2 + 60;
-  for (let i = 0; i < 60; i++) {
-    const a = Math.floor(i / 6) * .6283 + .1, lean = (i % 6 - 2.5) * .22;
-    rays[Math.floor(i / 6) % 2].push([middle.x + Math.cos(a) * far - Math.sin(a) * Math.sin(-lean) * 45, Math.cos(lean) * 45 - 4,
-      middle.z + Math.sin(a) * far + Math.cos(a) * Math.sin(-lean) * 45, .22, 90, .22, lean, -a - Math.PI / 2]);
-  }
-  sides.forEach((beams, i) => beams.length && all.add(boxes(BEAMS[i], beams)));
-  rays.forEach((beams, i) => all.add(boxes(RAYS[i], beams)));
+  all.add(new T.Mesh(colored(at, tones, index), stone), new T.LineSegments(colored(ends, lights), outline));
   // The line runs through the lower part of every opening, in the direction of flight.
   const way = [start.clone().setY(start.y - .6)];
-  for (const [n, e, d, yaw] of course) for (const step of [-1.5, 0, 1.5]) way.push(point(n + step * Math.cos(yaw), e + step * Math.sin(yaw), d + .5));
-  const curve = new T.CatmullRomCurve3(way, false, 'centripetal'), count = way.length * 12, spots = [], index = [];
+  for (const [n, e, d, yaw] of course) for (const step of [-1.5, 0, 1.5]) way.push(point(n + step * Math.cos(yaw), e + step * Math.sin(yaw), d + .55));
+  const curve = new T.CatmullRomCurve3(way, false, 'centripetal'), count = way.length * 12, spots = [], strip = [], left = [], right = [];
   for (let i = 0; i <= count; i++) {
     const p = curve.getPoint(i / count), ahead = curve.getTangent(i / count);
-    const across = new T.Vector3(-ahead.z, 0, ahead.x).normalize().multiplyScalar(.17);
-    spots.push(...p.clone().add(across).toArray(), ...p.sub(across).toArray());
-    if (i) index.push(...[-2, -1, 0, 0, -1, 1].map(corner => 2 * i + corner));
+    const across = new T.Vector3(-ahead.z, 0, ahead.x).normalize().multiplyScalar(.68);
+    left.push(p.clone().add(across));
+    right.push(p.clone().sub(across));
+    spots.push(...left[i].toArray(), ...right[i].toArray());
+    if (i) strip.push(...[-2, -1, 0, 0, -1, 1].map(corner => 2 * i + corner));
   }
-  const ribbon = new T.BufferGeometry();
-  ribbon.setAttribute('position', new T.Float32BufferAttribute(spots, 3));
-  ribbon.setIndex(index);
-  all.add(new T.Mesh(ribbon, band));
+  const ribbon = new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(spots, 3));
+  all.add(new T.Mesh(ribbon.setIndex(strip), band));
+  for (const side of [left, right]) all.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(side), count, .022, 5), rail));
   return all;
 }
 
@@ -832,11 +876,11 @@ const casing = new T.MeshStandardMaterial({color: '#20262b', roughness: .55});
 const shutter = new T.MeshStandardMaterial({color: '#b8bfc3', roughness: .5, metalness: .3});
 
 // What the hall looks like in shiny things
-function lampRoom(tones) {
+function lampRoom(dim) {
   const alone = new T.Scene(), flat = tone => new T.MeshBasicMaterial({color: tone, side: T.BackSide});
-  alone.add(new T.Mesh(new T.BoxGeometry(40, 9, 60), (tones ? Array(6).fill('#05060d') : ['#59636a', '#59636a', '#3c4246', '#55585a', '#59636a', '#59636a']).map(flat)));
+  alone.add(new T.Mesh(new T.BoxGeometry(40, 9, 60), (dim ? Array(6).fill('#101010') : ['#59636a', '#59636a', '#3c4246', '#55585a', '#59636a', '#59636a']).map(flat)));
   for (let i = 0; i < 24; i++) {
-    const lamp = new T.Mesh(new T.BoxGeometry(.5, .1, 3), new T.MeshBasicMaterial({color: tones ? new T.Color(tones[i % 2]).multiplyScalar(9) : new T.Color(14, 13.4, 12.2)}));
+    const lamp = new T.Mesh(new T.BoxGeometry(.5, .1, 3), new T.MeshBasicMaterial({color: dim ? new T.Color(5, 5, 5) : new T.Color(14, 13.4, 12.2)}));
     lamp.position.set((i % 4 - 1.5) * 8, 4, (Math.floor(i / 4) - 2.5) * 9);
     alone.add(lamp);
   }
@@ -917,7 +961,7 @@ const reflections = {};
 
 // Everything that belongs to a level and a location and not to a course
 function meadow(level) {
-  const indoors = location === 'hall', dark = location === 'night', club = location === 'neon';
+  const indoors = location === 'hall', dark = location === 'night', boxed = location === 'blocks';
   fine.visible = !!level.meadow;
   if (grass) {
     scene.remove(grass);
@@ -926,30 +970,34 @@ function meadow(level) {
   }
   scene.remove(skyDome);
   for (const look of [post, next, past]) {
-    look.map = level.meadow ? cloth : null;
+    look.map = !level.meadow ? null : boxed ? marks : cloth;
     look.needsUpdate = true;
   }
   STRIPS[1].emissiveIntensity = level.film ? 5 : 2.2;
   STRIPS[2].emissiveIntensity = level.film ? 3 : 1.6;
-  ['#0d3a4c', '#ff4a10', '#2fc4ff'].forEach((tone, i) => STRIPS[i].emissive.set(club ? ['#1c50ff', '#ff5a30', '#ff1030'][i] : tone));
-  post.color.set(club ? '#b01530' : '#fffdf6');
-  past.color.set(club ? '#1c3a8c' : '#2f7f9e');
-  for (const look of [...BEAMS, ...RAYS]) look.emissiveIntensity = level.film ? 4 : 1.6;
-  next.emissiveIntensity = level.meadow ? .12 : dark || club ? .9 : .35;
+  ['#0d3a4c', '#ff4a10', '#2fc4ff'].forEach((tone, i) => STRIPS[i].emissive.set(boxed ? ['#701408', '#ff6a20', '#3a1008'][i] : tone));
+  post.color.set(!boxed ? '#fffdf6' : level.meadow ? '#c4c4c4' : '#a02010');
+  next.color.set(boxed && level.meadow ? '#fff' : '#e8432e');
+  past.color.set(!boxed ? '#2f7f9e' : level.meadow ? '#5c5c5c' : '#4a1410');
+  // The film-like tones of the better qualities darken dark greys and bleach bright blue.
+  for (const look of [tiles, stone, outline]) look.color.setScalar(level.meadow ? 2.6 : 1);
+  band.color.set(level.meadow ? '#0b7396' : '#0a82aa');
+  rail.color.set(level.meadow ? '#12a9cf' : '#28dcfa');
+  next.emissiveIntensity = level.meadow ? .12 : dark ? .9 : .35;
   night.value = dark ? 1 : 0;
-  const far = club ? VOID : dark ? DARK : level.meadow ? HAZE : sky;
-  scene.background = level.meadow && !indoors && !club ? null : far;
-  scene.fog = indoors ? null : club ? new T.Fog(VOID, 30, 170) : dark ? new T.Fog(DARK, 25, 170) : level.meadow ? new T.Fog(HAZE, 45, 420) : new T.Fog(sky, 60, 240);
+  const far = boxed ? VOID : dark ? DARK : level.meadow ? HAZE : sky;
+  scene.background = level.meadow && !indoors && !boxed ? null : far;
+  scene.fog = indoors ? null : boxed ? new T.Fog(VOID, 30, 150) : dark ? new T.Fog(DARK, 25, 170) : level.meadow ? new T.Fog(HAZE, 45, 420) : new T.Fog(sky, 60, 240);
   scene.environment = null;
   if (!level.meadow) return;
   if (!reflections[location]) {
-    const maker = new T.PMREMGenerator(renderer), alone = indoors ? lampRoom() : club ? lampRoom(['#ff1030', '#1c50ff']) : new T.Scene();
-    if (!indoors && !club) alone.add(skyDome);
+    const maker = new T.PMREMGenerator(renderer), alone = indoors ? lampRoom() : boxed ? lampRoom(true) : new T.Scene();
+    if (!indoors && !boxed) alone.add(skyDome);
     reflections[location] = maker.fromScene(alone, 0, 1, 1000).texture;
     maker.dispose();
   }
   scene.environment = reflections[location];
-  if (!indoors && !club) scene.add(skyDome, grass = lawn(level));
+  if (!indoors && !boxed) scene.add(skyDome, grass = lawn(level));
 }
 
 // Wind, and grass and sky that stay with the camera
@@ -993,7 +1041,7 @@ function build(course, path, seed) {
       return bar;
     });
     const under = course.some(other => other[0] === n && other[1] === e && other[2] > d);  // stands on another gate
-    const legs = under || location === 'neon' ? 0 : -d - 1.35;
+    const legs = under || location === 'blocks' ? 0 : -d - 1.35;
     if (legs > .02) for (const x of [-1.2, 1.2]) {
       const leg = new T.Mesh(new T.CylinderGeometry(.05, .05, legs, 10), level.meadow ? metal : material('#48565c'));
       leg.position.set(x, -1.35 - legs / 2, 0);
@@ -1010,7 +1058,7 @@ function build(course, path, seed) {
     for (let j = 0; j <= steps; j++) line.push(new T.Vector3().lerpVectors(corners[i], to, j / steps));
   });
   if (location === 'hall') world.add(hall([...path, ...line], seed + 1));
-  else if (location === 'neon') world.add(neon(line, course, path[0]));
+  else if (location === 'blocks') world.add(blocks([...path, ...line], course, path[0], seed + 1));
   else {
     plant([...path, ...line], path.length, seed);
     if (level.meadow) world.add(ground([...path, ...line]));
@@ -1107,7 +1155,7 @@ function showOff(gate) {
 const LIGHT = {
   meadow: [4.2, '#fff1d2', .5, '#e6f6ff', '#6f8f55'],
   hall: [1.5, '#fff3df', 1.5, '#eef1f2', '#8d8a84'],
-  neon: [1.6, '#b9c6ff', .5, '#4a5cc8', '#40102a'],
+  blocks: [2, '#fff', 1.2, '#fff', '#777'],
   night: [2.3, '#d5e2ff', .4, '#5f7cb0', '#1c2418'],
 };
 
@@ -1307,7 +1355,7 @@ function setLocation(name) {
   daylight.groundColor.set(floor);
   $('lens').hidden = !level.meadow;
   plain.visible = !level.meadow;
-  stripes.visible = !level.meadow && location !== 'hall' && location !== 'neon';
+  stripes.visible = !level.meadow && location !== 'hall' && location !== 'blocks';
   measure();
   meadow(level);
   if (built && result && !race) park();
@@ -1352,7 +1400,7 @@ document.addEventListener('visibilitychange', () => counted = since = 0);
 function paint(dt) {
   if (level.meadow) breathe(dt);
   polish.value = 0;
-  if ((location === 'hall' || location === 'neon') && level.shiny) reflect();
+  if (location === 'hall' && level.shiny) reflect();
   if (level.film) {
     if (!studio) furnish();
     develop(dt);
