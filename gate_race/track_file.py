@@ -10,7 +10,7 @@ from gate_race.course import CLEARANCE, DRONE_RADIUS, OUTER, Course, Gate
 
 TRACKS = Path(__file__).parent / "tracks"
 NAMES = ("easy", "medium", "hard", "hall")
-LOCATIONS = ("meadow", "hall", "night", "neon")
+LOCATIONS = ("meadow", "hall", "night", "blocks")
 
 
 def _number(value):
