@@ -34,6 +34,7 @@ class Course:
     start_yaw: float
     gates: tuple[Gate, ...]
     location: str = "meadow"  # what the view draws around it
+    images: str = "plain"  # how the camera images look
 
 
 def _distance2(p, q, lo, hi):

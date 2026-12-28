@@ -73,6 +73,15 @@ def test_a_gate_straight_above_another(tmp_path):
     refused(tmp_path, json.dumps({**GOOD, "gates": gates}), "gate 2", "less than 4 m from gate 1")
 
 
+def test_images(tmp_path):
+    path = tmp_path / "t.json"
+    path.write_text(json.dumps({**GOOD, "images": "blocks"}))
+    assert load(str(path))[1].images == "blocks"
+    assert load("hall")[1].images == "plain"
+    for wrong in ("dark", 1, None):
+        refused(tmp_path, json.dumps({**GOOD, "images": wrong}), "'images' must be one of")
+
+
 def test_location(tmp_path):
     path = tmp_path / "track.json"
     path.write_text(json.dumps({**GOOD, "location": "night"}))
