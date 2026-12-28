@@ -33,3 +33,16 @@ def test_images_follow_the_seed_and_show_the_gates():
         assert np.array_equal(a, b)
     assert not np.array_equal(first[0], other[0])
     assert not np.array_equal(first[0], film(Scenery(3), ())[0])
+
+
+def test_blocks_show_a_blue_line_and_red_gates():
+    def seen(images):  # shares of blue and of red pixels
+        b, g, r = np.stack(images).astype(int).transpose(3, 0, 1, 2)
+        return ((b - r > 25) & (g - r > 15)).mean(), ((r - b > 60) & (r - g > 60)).mean()
+
+    for seed in range(4):
+        blue, red = seen(film(Scenery(seed, blocks=COURSE)))
+        assert blue > 0.05 and red > 0.01
+        # Behind the drone, away from the course, there is neither.
+        away = [Scenery(seed, blocks=COURSE).draw(COURSE.gates, np.array([-9.0, 0.0, -2.0]), (0.0, 0.0, 0.0, 1.0))]
+        assert max(seen(away)) < 0.001

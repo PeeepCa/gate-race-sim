@@ -11,6 +11,7 @@ from gate_race.course import CLEARANCE, DRONE_RADIUS, OUTER, Course, Gate
 TRACKS = Path(__file__).parent / "tracks"
 NAMES = ("easy", "medium", "hard", "hall")
 LOCATIONS = ("meadow", "hall", "night", "blocks")
+IMAGES = ("plain", "blocks")
 
 
 def _number(value):
@@ -64,7 +65,10 @@ def _parse(data):
     location = data.get("location", "meadow")
     if location not in LOCATIONS:
         raise ValueError(f"'location' must be one of {', '.join(LOCATIONS)}")
-    return name, Course(start, start_yaw, tuple(gates), location)
+    images = data.get("images", "plain")
+    if images not in IMAGES:
+        raise ValueError(f"'images' must be one of {', '.join(IMAGES)}")
+    return name, Course(start, start_yaw, tuple(gates), location, images)
 
 
 def load(name_or_path):
