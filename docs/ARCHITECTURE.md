@@ -6,7 +6,7 @@ gate_race/course.py    gates, pass and hit checks
 gate_race/types.py     shared types
 gate_race/tracks/      our tracks (JSON); track_file.py reads them
 gate_race/physics.py   RotorPy drone; sensors.py errors
-gate_race/scenery.py   pilot's images; camera.py projects
+gate_race/scenery.py   images; blocks.py dark; camera.py projects
 gate_race/packets.py   image packets
 gate_race/server.py    real-time race over UDP
 gate_race/replay.py    flies recorded commands again

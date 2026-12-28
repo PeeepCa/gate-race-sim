@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from gate_race.blocks import RED, dark_world, draw_line, line_pieces, track_line
 from gate_race.camera import F, HEIGHT, WIDTH, bar_outlines, ned_offsets, project
 
 STYLES = ("checker", "mosaic")
@@ -73,9 +74,9 @@ def camera_effects(rng, image):
 
 
 class Scenery:
-    """Background and gate colour fixed by the seed; exposure in s."""
+    """Background and gate colour fixed by the seed; exposure in s; a course with images "blocks"."""
 
-    def __init__(self, seed, exposure=0.0):
+    def __init__(self, seed, exposure=0.0, blocks=None):
         self._exposure = exposure
         self._last = None
         # A stream of its own: default_rng(seed) is left for laying out a course.
@@ -84,6 +85,10 @@ class Scenery:
         color = COLORS[self._rng.integers(len(COLORS))] + self._rng.integers(-40, 41, 3)
         self._color = np.clip(color, 0, 255)
         self._rays = _body_rays()
+        self._line = None
+        if blocks:
+            self._pattern, self._color = dark_world(self._rng), RED
+            self._line = track_line(blocks)
 
     def draw(self, gates, position, attitude):
         """BGR image of the gates as the drone's camera sees them."""
@@ -94,11 +99,18 @@ class Scenery:
         rows = (np.arcsin(np.clip(down, -1, 1)) / np.pi + 0.5) * (_DOWN * HEIGHT)
         image = cv2.remap(self._pattern, columns, rows, cv2.INTER_LINEAR,
                           borderMode=cv2.BORDER_WRAP)
+        pieces, far = line_pieces(self._line, position, attitude) if self._line else [], np.inf
         for gate in sorted(gates, key=lambda g: -np.linalg.norm(g.center - position)):
+            if pieces:  # what is farther away than this gate comes first
+                near = np.linalg.norm(gate.center - position)
+                draw_line(image, pieces, near, far)
+                far = near
             for polygon, shade in zip(bar_outlines(gate, position, attitude), _SHADES):
                 points = np.round(polygon * 16).astype(np.int32)
                 cv2.fillConvexPoly(image, points, (self._color * shade).tolist(),
                                    cv2.LINE_AA, 4)
+        if pieces:
+            draw_line(image, pieces, -1.0, far)
         if self._exposure and self._last is not None:
             ahead = ned_offsets(np.array([[0.0, 0.0, 1.0]]), attitude)
             was = project(ahead, np.zeros(3), self._last)[0][0]

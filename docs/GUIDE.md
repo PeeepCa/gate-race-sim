@@ -270,6 +270,8 @@ v = 320 * y / z + 180
 
 **What the images show.** Square gate frames in front of a patterned background (squares or a mosaic) that stays fixed in the world. The seed chooses the background and one of five gate colours (with a small random change). All gates of the track are drawn; the next gate is not marked. There is no ground, shadow or drone body. To each image the simulator adds brightness changes (factor 0.4 to 1.4), noise, JPEG artefacts and, in about half of the images, a short line blur (up to 7 pixels).
 
+A track file with `"images": "blocks"` gets another look: dark outlined blocks as background, red gates, and a see-through blue line, 1.4 m wide, from gate to gate through the lower part of each opening. The line shows the way where the gates alone do not, for example when a gate must be flown from its far side. Our four tracks do not use it.
+
 **One second without gates.** In each race there is one period of 1.0 s in which **no gate is in the images**. It starts between 3 and 20 s after your first command. The seed sets the time. Your program must survive it. The gates are still there and you can still hit them.
 
 ## 10. The drone
@@ -357,6 +359,7 @@ A track is a JSON file:
 | `center` | middle of the opening [north, east, down] in m |
 | `yaw` | the direction in which the gate is flown through, rad |
 | `location` | may be left out: where the view shows the track, `meadow`, `hall`, `night` or `blocks` |
+| `images` | may be left out: how your program's images look, `plain` or `blocks` ([section 8](#8-images)) |
 
 All numbers must be finite. The lower edge of a gate must not be below the ground (centre at least 1.35 m high). Two gate centres must be at least 4 m apart; only a gate straight above another one may be nearer, 2.7 m. A bad file is refused with one line that names the fault.
 
@@ -384,7 +387,7 @@ It shows the drone, the gates, the time, the gates passed and the speed. There a
 | high | more grass, finer leaves and shadows, full resolution, reflections on the floor of the hall | a good graphics chip |
 | ultra | as high at 1.5 times the page's resolution, with darker corners, glowing lights and motion blur, as from a film camera | a strong graphics chip |
 
-**Location.** The surroundings: `meadow`, `hall` (indoors), `night` (floodlights and glowing gates) or `blocks` (a nearly black world of outlined grey blocks, red gates with white marks and a see-through blue line through them). Each track opens in its own location: `hall` in the hall, your own in the `location` of its file, the others on the meadow. Every track can be watched in every location. The surroundings are only drawn: the drone cannot hit a wall or a mast, and the images for your program stay the same.
+**Location.** The surroundings: `meadow`, `hall` (indoors), `night` (floodlights and glowing gates) or `blocks` (a nearly black world of outlined grey blocks, red gates with white marks and a see-through blue line through them). Each track opens in its own location: `hall` in the hall, your own in the `location` of its file, the others on the meadow. Every track can be watched in every location. The surroundings are only drawn: the drone cannot hit a wall or a mast, and the images for your program stay the same (only the field `images` of a track file changes those).
 
 If you did not choose, and a race runs below 25 pictures a second for 4 s, the view changes to low by itself. The quality changes nothing in the race or in the images that your program gets. But a computer that is too busy can make the simulator late: then take a lower quality or `--no-view`.
 
