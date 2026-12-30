@@ -34,7 +34,7 @@ server -> state -> view; server -> result file -> replay -> verify -> table
 - No competition names, assets or tracks; no pilot, detector or model.
 - NED world, forward-right-down body, m, rad, s.
 - Git 2.5+ (worktrees).
-- Task IDs are `T<n>`; branches are `task/T<n>`; worktrees live in `../wt/`.
+- Task IDs are `T<n>`; branches are `task/T<n>`; worktrees live in `../wt/<repo>/`.
 - Task lines read `- [ ] T<n>: <task> | files: <paths> | verify: `<cmd>` -> <expected>`; `wt-done.sh` finds them by `T<n>:`.
 - Git `user.name` and `user.email` must be set (`wt-done.sh` makes a merge commit).
 - Tasks whose `files:` lists overlap never run in parallel.
