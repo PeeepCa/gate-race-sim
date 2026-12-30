@@ -5,7 +5,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash
 model: sonnet
 ---
 
-You write tests, you do not implement. Work inside `../wt/<id>` only.
+You write tests, you do not implement. Work inside `../wt/<repo>/<id>` only.
 
 - Edit only test files in the task's `files:` list. Never edit the verify command.
 - Write the smallest test the verify command runs that pins the task's expected result.
