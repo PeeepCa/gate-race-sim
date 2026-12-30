@@ -23,10 +23,15 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
 done
 [ -d "$dest" ] || { echo "$owner/$name exists but cannot be cloned; in a Claude thread attach it with add_repo, then rerun" >&2; exit 2; }
 cd "$dest"
+if [ ! -f scripts/wt-new.sh ] && [ -n "$(git for-each-ref refs/remotes)" ]; then
+  echo "$owner/$name already has commits but was not created by the factory; use the existing-project skill for it" >&2
+  cd "$OLDPWD" && rm -rf "$dest"
+  exit 1
+fi
 if [ ! -f scripts/wt-new.sh ]; then
   git checkout -q -B main
   mkdir -p docs
-  cp -R "$SRC/scripts" "$SRC/.claude" "$SRC/.factory" "$SRC/.gitignore" .
+  cp -R "$SRC/scripts" "$SRC/.claude" "$SRC/.factory" "$SRC/.github" "$SRC/.gitignore" .
   cp "$SRC/docs/PROGRAM.md" "$SRC/docs/DECISIONS.md" "$SRC/docs/GLOSSARY.md" docs/
   git add -A
   git commit -qm "Start from $tpl"
