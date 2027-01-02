@@ -84,7 +84,8 @@ def _start_drawing(ready, seed, course):
     # A killed server cannot end this process, which would then wait for ever.
     threading.Thread(target=lambda: (parent.join(), os._exit(1)), daemon=True).start()
     cv2.setNumThreads(1)
-    _scenery = Scenery(seed, EXPOSURE, course if course.images == "blocks" else None)
+    _scenery = Scenery(seed, EXPOSURE, course if course.images == "blocks" else None,
+                       course.walls)
     # The first image is slow.
     _scenery.draw(course.gates, course.start, (1.0, 0.0, 0.0, 0.0))
     ready.wait()  # for the other processes, so that none starts during the race

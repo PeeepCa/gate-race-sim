@@ -1,4 +1,4 @@
-"""The drone's forward camera and where it sees the gates."""
+"""The drone's forward camera and where it sees the gates and walls."""
 
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -18,6 +18,8 @@ _CAMERA = np.array([
 ])
 # The four bars of a frame as indices into outer corners (0-3) and inner corners (4-7).
 _BARS = ((0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7))
+# A wall's faces as indices into its corners: the top, the four sides and the bottom.
+_FACES = ((0, 1, 2, 3), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (4, 5, 6, 7))
 
 
 def _camera_frame(points, position, attitude):
@@ -57,3 +59,24 @@ def bar_outlines(gate, position, attitude):
     corners = _camera_frame(corners, position, attitude)
     polygons = (_clip(corners[list(bar)]) for bar in _BARS)
     return [_pixels(polygon) for polygon in polygons if len(polygon)]
+
+
+def wall_corners(wall):
+    """Corners (8, 3) of the wall: around the top, then around the bottom."""
+    c, s = np.cos(wall.yaw), np.sin(wall.yaw)
+    half = np.array(wall.size) / 2
+    along, across = half[0] * np.array((c, s, 0.0)), half[1] * np.array((-s, c, 0.0))
+    return np.array([wall.center + a * along + b * across + (0.0, 0.0, d * half[2])
+                     for d in (-1, 1) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+
+
+def wall_outlines(wall, position, attitude):
+    """(face number, pixel polygon (N, 2)) of the wall's faces that the camera can see."""
+    corners = wall_corners(wall)
+    seen = _camera_frame(corners, position, attitude)
+    for number, face in enumerate(_FACES):
+        middle = corners[list(face)].mean(axis=0)
+        if (position - middle) @ (middle - wall.center) > 0:
+            polygon = _clip(seen[list(face)])
+            if len(polygon):
+                yield number, _pixels(polygon)
