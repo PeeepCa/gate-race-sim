@@ -306,7 +306,7 @@ def test_nothing_before_start_and_exit_in_a_race(tmp_path):
     try:
         events = Events(program.port)
         menu = events.until("menu")
-        assert [track["key"] for track in menu["tracks"]] == ["easy", "medium", "hard", "hall"]
+        assert [track["key"] for track in menu["tracks"]] == ["easy", "medium", "hard", "hall", "walls"]
         assert menu["chosen"] == "easy"
         program.client.settimeout(2)
         with pytest.raises((TimeoutError, socket.timeout)):
@@ -345,8 +345,8 @@ def test_races_from_the_menu_and_a_folder_of_tracks():
     try:
         events = Events(program.port)
         menu = events.until("menu")
-        assert [track["key"] for track in menu["tracks"]][4:] == [PRACTICE]
-        assert [track["location"] for track in menu["tracks"]] == ["meadow"] * 3 + ["hall", "meadow"]
+        assert [track["key"] for track in menu["tracks"]][5:] == [PRACTICE]
+        assert [track["location"] for track in menu["tracks"]] == ["meadow"] * 3 + ["hall", "meadow", "meadow"]
         assert menu["ranked"] is False
         program.post("/control/start", json.dumps({"track": PRACTICE, "races": 2}))
         assert events.until("wait")["races"] == 2
@@ -429,13 +429,13 @@ def test_page(browser, tmp_path):  # noqa: F811
     try:
         page = open_live(browser, program, (900, 560))
         choices = page.locator("#track option")
-        expect(choices).to_have_count(5)
-        expect(choices.nth(4)).to_have_text("practice, 1 gate")
+        expect(choices).to_have_count(6)
+        expect(choices.nth(5)).to_have_text("practice, 1 gate")
         expect(page.locator("#track")).to_have_value(PRACTICE)
         expect(page.locator("#races")).to_be_disabled()  # a result file has the races of --seeds
         page.select_option("#track", "hall")
         expect(page.locator("#location2")).to_have_value("hall")
-        page.keyboard.press("5")
+        page.keyboard.press("6")
         expect(page.locator("#track")).to_have_value(PRACTICE)
         expect(page.locator("#location2")).to_have_value("meadow")
         page.screenshot(path="/tmp/view-t9-menu.png")

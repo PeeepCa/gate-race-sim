@@ -17,7 +17,7 @@ from gate_race.server import TIME_LIMIT
 MAX_BYTES = 20_000_000
 RACES = 10
 TEAM = r"[A-Za-z0-9 ._-]{1,40}"  # D15
-REASONS = ("finished", "gate hit", "ground hit", "time limit")
+REASONS = ("finished", "gate hit", "wall hit", "ground hit", "time limit")
 MAX_LATE = 0.1  # s
 MAX_RATE = 3.4028235e38  # the largest float32, which is what a command arrives as
 FIELDS = {"version", "track", "team", "seeds", "races"}

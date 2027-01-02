@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -52,3 +53,13 @@ def test_path_and_passes(finished):
 def test_the_last_command_holds(crashed):
     result = replay(COURSE, 0, crashed["commands"][:1])
     assert result == {key: crashed[key] for key in ENDS}
+
+
+def test_replay_of_a_race_into_a_wall():
+    wall = [3.0, 0.0, -2.5], 0.0, (0.3, 6.0, 5.0)  # 3 m before the gate
+    race = fly(through_the_gate(), seed=SEED, walls=[wall])["result"]
+    assert (race["reason"], race["gates"]) == ("wall hit", 0)
+    from gate_race.course import Wall
+
+    course = replace(COURSE, walls=(Wall(np.array(wall[0]), *wall[1:]),))
+    assert replay(course, SEED, race["commands"]) == {key: race[key] for key in ENDS}
