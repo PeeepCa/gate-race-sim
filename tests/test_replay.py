@@ -56,9 +56,9 @@ def test_the_last_command_holds(crashed):
 
 
 def test_replay_of_a_race_into_a_wall():
-    wall = [9.0, 0.0, -2.5], 0.0, (0.3, 6.0, 5.0)  # 3 m behind the gate
+    wall = [3.0, 0.0, -2.5], 0.0, (0.3, 6.0, 5.0)  # 3 m before the gate
     race = fly(through_the_gate(), seed=SEED, walls=[wall])["result"]
-    assert (race["reason"], race["gates"]) == ("wall hit", 1)
+    assert (race["reason"], race["gates"]) == ("wall hit", 0)
     from gate_race.course import Wall
 
     course = replace(COURSE, walls=(Wall(np.array(wall[0]), *wall[1:]),))

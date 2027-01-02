@@ -97,7 +97,7 @@ def _draw(last, *view):
 
 def _end(event, tracker, sim_time, limit):
     """Why the race is over, or None while it is not."""
-    if event in ("gate hit", "ground hit"):
+    if event in ("gate hit", "wall hit", "ground hit"):
         return event
     if tracker.finished:
         return "finished"

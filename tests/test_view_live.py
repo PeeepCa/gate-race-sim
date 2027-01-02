@@ -306,7 +306,7 @@ def test_nothing_before_start_and_exit_in_a_race(tmp_path):
     try:
         events = Events(program.port)
         menu = events.until("menu")
-        assert [track["key"] for track in menu["tracks"]] == ["easy", "medium", "hard", "hall"]
+        assert [track["key"] for track in menu["tracks"]] == ["easy", "medium", "hard", "hall", "walls"]
         assert menu["chosen"] == "easy"
         program.client.settimeout(2)
         with pytest.raises((TimeoutError, socket.timeout)):
@@ -345,8 +345,8 @@ def test_races_from_the_menu_and_a_folder_of_tracks():
     try:
         events = Events(program.port)
         menu = events.until("menu")
-        assert [track["key"] for track in menu["tracks"]][4:] == [PRACTICE]
-        assert [track["location"] for track in menu["tracks"]] == ["meadow"] * 3 + ["hall", "meadow"]
+        assert [track["key"] for track in menu["tracks"]][5:] == [PRACTICE]
+        assert [track["location"] for track in menu["tracks"]] == ["meadow"] * 3 + ["hall", "meadow", "meadow"]
         assert menu["ranked"] is False
         program.post("/control/start", json.dumps({"track": PRACTICE, "races": 2}))
         assert events.until("wait")["races"] == 2
