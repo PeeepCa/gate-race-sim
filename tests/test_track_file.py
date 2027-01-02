@@ -178,6 +178,7 @@ def test_walls_not_a_list_of_at_most_100(value, tmp_path):
 
 
 @pytest.mark.parametrize("key, value", [
+    ("center", [1e200, 0, -2]),
     ("center", None), ("center", [15, 3]), ("center", [15, 3, "-2"]),
     ("center", [15, 3, float("nan")]), ("yaw", None), ("yaw", True), ("yaw", float("inf")),
     ("size", None), ("size", 1), ("size", [1, 1]), ("size", [1, 1, "1"]), ("size", [1, 1, True]),
