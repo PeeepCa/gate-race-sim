@@ -8,7 +8,8 @@ from pymavlink.dialects.v20 import common as mavlink
 from udp_client import WAIT, fly
 
 from gate_race import server
-from gate_race.course import Course, Gate
+from gate_race.course import Course, Gate, Wall
+from gate_race.packets import Reassembler
 from gate_race.physics import link
 
 SEED = 0
@@ -141,3 +142,41 @@ def test_of_two_commands_in_one_step_the_later_counts():
     sender.join()
     client.close()
     assert result["commands"] == [[0, 0.0, 0.0, 0.0, 0.0]]
+
+
+@pytest.mark.parametrize("images", ["plain", "blocks"])
+def test_the_images_of_a_race_show_the_walls(monkeypatch, images):
+    monkeypatch.setattr(server, "SILENCE", 0.0)
+    client, vision = (socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(2))
+    for s in (client, vision):
+        s.bind(("127.0.0.1", 0))
+        s.settimeout(30)
+    frames = []
+
+    def watch():
+        address = client.recvfrom(2048)[1]
+        reassembler = Reassembler()
+        while not frames:
+            if frame := reassembler.add(vision.recv(2048)):
+                frames.append(frame)
+        # One image of the drone standing is enough: fall, which ends the race.
+        mav = mavlink.MAVLink(None, srcSystem=255, srcComponent=1)
+        message = mav.set_attitude_target_encode(0, 1, 1, 128, [1, 0, 0, 0], 0.0, 0.0, 0.0, 0.0)
+        client.sendto(message.pack(mav), address)
+
+    watcher = threading.Thread(target=watch)
+    watcher.start()
+    # a wall 3 m ahead that fills the middle of the view, with the gate behind it
+    wall = Wall(np.array([3.0, 0.0, -2.5]), 0.0, (0.3, 8.0, 5.0))
+    course = Course(np.array([0.0, 0.0, -2.5]), 0.0, (Gate(np.array([6.0, 0.0, -2.5]), 0.0),),
+                    images=images, walls=(wall,))
+    result = server.race(course, SEED, mavlink_port=client.getsockname()[1],
+                         vision_port=vision.getsockname()[1])
+    watcher.join()
+    client.close()
+    vision.close()
+    assert result["reason"] == "ground hit"
+    image = cv2.imdecode(np.frombuffer(frames[0].jpeg, np.uint8), cv2.IMREAD_COLOR)
+    middle = cv2.GaussianBlur(image, (0, 0), 3)[100:300, 170:470].reshape(-1, 3).astype(float)
+    assert middle.std(axis=0).max() < 5, "one flat face, no gate"
+    assert np.ptp(middle.mean(axis=0)) < 6, "grey"
