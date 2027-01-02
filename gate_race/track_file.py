@@ -67,6 +67,8 @@ def _walls(data, start, gates):
     for number, entry in enumerate(entries, 1):
         where = f"wall {number}: "
         center = _point(entry, "center", where)
+        if np.abs(center).max() > 1e6:
+            raise ValueError(f"{where}'center' must be within 1000 km")
         yaw = _yaw(entry, "yaw", where)
         size = _point(entry, "size", where)
         if not all(0.05 <= side <= 50 for side in size):
