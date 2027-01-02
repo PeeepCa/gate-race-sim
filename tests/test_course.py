@@ -63,3 +63,28 @@ def test_camera_looks_ahead_tilted_up():
     pixels, depth = project(np.array([[10.0, 0.0, -2.0], [-10.0, 0.0, -2.0]]), start, level)
     assert pixels[0] == pytest.approx((320.0, 296.5), abs=0.1)
     assert depth == pytest.approx((10 * np.cos(TILT), -10 * np.cos(TILT)))
+
+
+# distances along, right and down from the centre of a wall of size (0.3, 3, 4)
+@pytest.mark.parametrize("face", [(-0.15, 0, 0), (0.15, 0, 0), (0, 1.5, 0), (0, -1.5, 0),
+                                  (0, 0, -2.0)], ids=["front", "back", "right", "left", "top"])
+def test_the_drone_touches_a_wall(face):
+    course = walled()
+    for gap, event in ((0.3, None), (0.1, "wall hit")):
+        point = at(*(x + np.sign(x) * gap for x in face))
+        assert Tracker(course).update(point, point) == event, gap
+
+
+def test_a_step_through_a_wall_is_a_hit():
+    assert Tracker(walled()).update(at(-1), at(1)) == "wall hit"
+
+
+def test_a_course_has_no_walls_unless_asked():
+    assert Course(at(-6), YAW, (Gate(CENTER, YAW),)).walls == ()
+
+
+def walled():
+    """A wall of size (0.3, 3, 4) at CENTER, turned as YAW; the gate far behind it."""
+    from gate_race.course import Wall
+
+    return Course(at(-6), YAW, (Gate(at(40), YAW),), walls=(Wall(CENTER, YAW, (0.3, 3.0, 4.0)),))

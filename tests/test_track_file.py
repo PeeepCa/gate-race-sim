@@ -145,3 +145,82 @@ def test_the_test_pilot_finishes(name, seed):
         event = tracker.update(before, obs.exact.position)
         assert event in (None, "pass"), (event, tracker.next_gate, obs.time)
     assert tracker.finished
+
+
+def wall(north, east, down=-2.0, yaw=0.0, size=(0.3, 0.3, 4.0)):
+    return {"center": [north, east, down], "yaw": yaw, "size": list(size)}
+
+
+def walls(*entries):
+    return json.dumps({**GOOD, "walls": list(entries)})
+
+
+def test_walls(tmp_path):
+    path = tmp_path / "t.json"
+    # beside, 0.1 m beside and 0.15 m under a gate, 0.23 m before the start, the size limits
+    path.write_text(walls(wall(15, 3, yaw=0.5, size=(0.3, 2, 4)), wall(10, 1.6),
+                          wall(20, 0, -0.25, size=(1, 1, 0.5)), wall(0.73, 0, size=(1, 1, 4)),
+                          wall(5, 5, -0.025, size=(0.05, 0.05, 0.05)),
+                          wall(15, 40, -25, size=(1, 1, 50))))
+    course = load(str(path))[1]
+    assert len(course.walls) == 6
+    first = course.walls[0]
+    np.testing.assert_array_equal(first.center, [15, 3, -2])
+    assert (first.yaw, tuple(first.size)) == (0.5, (0.3, 2, 4))
+    path.write_text(walls(*[wall(15, 3)] * 100))
+    assert len(load(str(path))[1].walls) == 100
+    assert load("hall")[1].walls == ()
+
+
+@pytest.mark.parametrize("value", [None, 3, {}, "none", [wall(15, 3)] * 101])
+def test_walls_not_a_list_of_at_most_100(value, tmp_path):
+    refused(tmp_path, json.dumps({**GOOD, "walls": value}), "'walls'")
+
+
+@pytest.mark.parametrize("key, value", [
+    ("center", None), ("center", [15, 3]), ("center", [15, 3, "-2"]),
+    ("center", [15, 3, float("nan")]), ("yaw", None), ("yaw", True), ("yaw", float("inf")),
+    ("size", None), ("size", 1), ("size", [1, 1]), ("size", [1, 1, "1"]), ("size", [1, 1, True]),
+    ("size", [0.04, 1, 1]), ("size", [1, 50.1, 1]), ("size", [1, 1, -1]),
+    ("size", [1, 1, float("nan")]),
+])
+def test_a_refused_field_of_a_wall(key, value, tmp_path):
+    bad = {**wall(15, 3), key: value}
+    if value is None:
+        del bad[key]
+    refused(tmp_path, walls(wall(15, -3), bad), "wall 2", repr(key))
+
+
+def test_a_wall_at_the_start(tmp_path):
+    refused(tmp_path, walls(wall(0.7, 0, size=(1, 1, 4))), "wall 1", "start")  # 0.2 m before it
+
+
+@pytest.mark.parametrize("entry", [
+    wall(10, 0, size=(0.1, 0.1, 0.1)),  # in the opening
+    wall(10, 1.45),  # into a side of the frame
+    wall(10, 0, -3.5, size=(0.3, 1, 0.4)),  # into the top
+    wall(10, 1, size=(4, 0.05, 4)),  # a thin one through the frame
+    wall(10, 0, yaw=1.0, size=(8, 8, 4)),  # around the whole gate
+], ids=["opening", "side", "top", "through", "around"])
+def test_a_wall_at_a_gate(entry, tmp_path):
+    refused(tmp_path, walls(entry), "wall 1", "gate 1")
+
+
+def from_box(box, points):
+    """Smallest distance from the wall's box to the points (N, 3)."""
+    offset = points - box.center
+    c, s = np.cos(box.yaw), np.sin(box.yaw)
+    local = np.stack([offset[:, 0] * c + offset[:, 1] * s,
+                      offset[:, 1] * c - offset[:, 0] * s, offset[:, 2]], axis=1)
+    outside = np.maximum(np.abs(local) - np.array(box.size) / 2, 0)
+    return np.linalg.norm(outside, axis=1).min()
+
+
+def test_the_track_walls():
+    name, course = load("walls")
+    assert (name, len(course.gates), len(course.walls)) == ("walls", 8, 6)
+    centers = np.array([g.center for g in course.gates])
+    t = np.linspace(0, 1, 2000)[:, None, None]
+    way = (centers[:-1] + t * np.diff(centers, axis=0)).reshape(-1, 3)
+    for number, box in enumerate(course.walls, 1):
+        assert from_box(box, way) >= 1.5, number
