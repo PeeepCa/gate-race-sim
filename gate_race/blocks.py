@@ -56,7 +56,7 @@ def track_line(course):
 
 
 def line_pieces(edges, position, attitude):
-    """The pieces of the line before the camera: distance in m, outline and its two bright edges."""
+    """The pieces of the line before the camera: distance in m, outline, two bright edges, number."""
     left, right = edges
     middle = (left[:-1] + right[:-1] + left[1:] + right[1:]) / 4
     distances = np.linalg.norm(middle - position, axis=1)
@@ -78,7 +78,7 @@ def line_pieces(edges, position, attitude):
         for edge in (left[i:i + 2], right[i:i + 2]):
             if (edge[:, 2] >= NEAR).all():
                 bright.append((pixels(edge), int(np.clip(14 / edge[:, 2].mean(), 1, 7))))
-        pieces.append((distance, outline, bright))
+        pieces.append((distance, outline, bright, i))
     return pieces
 
 
@@ -86,11 +86,11 @@ def draw_line(image, pieces, near, far):
     """Draw the pieces of the line that are between `near` and `far` m from the drone."""
     chosen = [piece for piece in pieces if near < piece[0] <= far]
     mask = np.zeros((HEIGHT, WIDTH), np.uint8)
-    for _, outline, _ in chosen:
+    for _, outline, _, _ in chosen:
         cv2.fillConvexPoly(mask, outline, 255, cv2.LINE_AA, 4)
     # One blend for all of them, so that neighbours do not add up.
     half = cv2.addWeighted(image, 0.5, np.full_like(image, (170, 130, 10)), 0.5, 0)
     cv2.copyTo(half, mask, image)
-    for _, _, bright in chosen:
+    for _, _, bright, _ in chosen:
         for points, width in bright:
             cv2.polylines(image, [points], False, (250, 220, 40), width, cv2.LINE_AA, 4)

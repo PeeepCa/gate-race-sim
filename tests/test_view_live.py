@@ -13,8 +13,8 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 from pymavlink.dialects.v20 import common as mavlink
-from test_view import FALL, ask, page_key
-from test_view_page import WAIT, browser, clean  # noqa: F401  (browser is a fixture)
+from test_view import FALL, WALLS, ask, page_key, walls_result
+from test_view_page import SCENES, WAIT, browser, clean, drawn  # noqa: F401  (browser is a fixture)
 from udp_client import free_port
 
 from gate_race import VERSION, cli, server, track_file
@@ -306,7 +306,7 @@ def test_nothing_before_start_and_exit_in_a_race(tmp_path):
     try:
         events = Events(program.port)
         menu = events.until("menu")
-        assert [track["key"] for track in menu["tracks"]] == ["easy", "medium", "hard", "hall"]
+        assert [track["key"] for track in menu["tracks"]] == ["easy", "medium", "hard", "hall", "walls"]
         assert menu["chosen"] == "easy"
         program.client.settimeout(2)
         with pytest.raises((TimeoutError, socket.timeout)):
@@ -345,8 +345,8 @@ def test_races_from_the_menu_and_a_folder_of_tracks():
     try:
         events = Events(program.port)
         menu = events.until("menu")
-        assert [track["key"] for track in menu["tracks"]][4:] == [PRACTICE]
-        assert [track["location"] for track in menu["tracks"]] == ["meadow"] * 3 + ["hall", "meadow"]
+        assert [track["key"] for track in menu["tracks"]][5:] == [PRACTICE]
+        assert [track["location"] for track in menu["tracks"]] == ["meadow"] * 3 + ["hall", "meadow", "meadow"]
         assert menu["ranked"] is False
         program.post("/control/start", json.dumps({"track": PRACTICE, "races": 2}))
         assert events.until("wait")["races"] == 2
@@ -400,7 +400,7 @@ def client_of(program, races):
     )
 
 
-def open_live(browser, program, size=(480, 300)):
+def open_live(browser, program, size=(480, 300), script=None):
     page = browser.new_page(viewport={"width": size[0], "height": size[1]},
                             device_scale_factor=1)
     page.set_default_timeout(WAIT)
@@ -408,6 +408,8 @@ def open_live(browser, program, size=(480, 300)):
     page.on("pageerror", lambda error: page.errors.append(str(error)))
     page.on("request", lambda request: page.hosts.append(
         request.url.startswith(program.address)))
+    if script:
+        page.add_init_script(script)
     page.goto(program.address)
     expect(page.locator("#menu")).to_be_visible()
     return page
@@ -429,13 +431,13 @@ def test_page(browser, tmp_path):  # noqa: F811
     try:
         page = open_live(browser, program, (900, 560))
         choices = page.locator("#track option")
-        expect(choices).to_have_count(5)
-        expect(choices.nth(4)).to_have_text("practice, 1 gate")
+        expect(choices).to_have_count(6)
+        expect(choices.nth(5)).to_have_text("practice, 1 gate")
         expect(page.locator("#track")).to_have_value(PRACTICE)
         expect(page.locator("#races")).to_be_disabled()  # a result file has the races of --seeds
         page.select_option("#track", "hall")
         expect(page.locator("#location2")).to_have_value("hall")
-        page.keyboard.press("5")
+        page.keyboard.press("6")
         expect(page.locator("#track")).to_have_value(PRACTICE)
         expect(page.locator("#location2")).to_have_value("meadow")
         page.screenshot(path="/tmp/view-t9-menu.png")
@@ -480,6 +482,34 @@ def test_page(browser, tmp_path):  # noqa: F811
         if client:
             client.kill()
             client.wait()
+        program.kill()
+
+
+def test_walls_live(browser, tmp_path):  # noqa: F811
+    track = walls_result(tmp_path)["track"]
+    program = Program(track=track)
+    faller = None
+    try:
+        events = Events(program.port)
+        menu = {entry["key"]: entry["walls"] for entry in events.until("menu")["tracks"]}
+        assert menu[track] == WALLS and menu["easy"] == [] and len(menu["walls"]) == 6
+        page = open_live(browser, program, script=SCENES)
+        expect(page.locator("#track")).to_have_value(track)
+        drawn(page, WALLS)
+        page.click("#start")
+        assert events.until("wait")["walls"] == WALLS
+        expect(page.locator("#done")).to_contain_text("Waiting for your program")
+        drawn(page, WALLS)
+        faller = Faller(program.client)
+        expect(page.locator("#done")).to_contain_text("Wall hit after", timeout=WAIT)
+        clean(page)
+        page.close()
+        program.post("/exit")
+        program.end()
+        events.close()
+    finally:
+        if faller:
+            faller.over = True
         program.kill()
 
 

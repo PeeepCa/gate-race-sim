@@ -18,6 +18,7 @@ from gate_race.packets import Reassembler
 # One race through one gate straight ahead. argv: ports, seed, time limit, s per drawing.
 CHILD = """
 import json, sys
+from dataclasses import replace
 from functools import partial
 import numpy as np
 from gate_race import server
@@ -31,6 +32,9 @@ if slow:
     server._draw = partial(slow_draw, slow)
 start = np.array([0.0, 0.0, -2.5])
 course = Course(start, 0.0, (Gate(np.array([6.0, 0.0, -2.5]), 0.0),))
+if walls := json.loads(sys.argv[6]):
+    from gate_race.course import Wall
+    course = replace(course, walls=tuple(Wall(np.array(c), y, tuple(s)) for c, y, s in walls))
 print(json.dumps(server.race(course, seed, mavlink_port=mavlink_port, vision_port=vision_port)))
 """
 WAIT = 1.5  # s without any command, from the first IMU message
@@ -49,7 +53,7 @@ def free_port():
         return s.getsockname()[1]
 
 
-def fly(policy, seed=0, limit=120.0, slow=0.0):
+def fly(policy, seed=0, limit=120.0, slow=0.0, walls=()):
     """One race; after WAIT s, `policy(newest ATTITUDE)` gives thrust and rates at 60 Hz."""
     vision = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     vision.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 << 20)
@@ -57,7 +61,7 @@ def fly(policy, seed=0, limit=120.0, slow=0.0):
     vision.setblocking(False)
     port = free_port()
     conn = mavutil.mavlink_connection(f"udpin:127.0.0.1:{port}", dialect="common")
-    args = (port, vision.getsockname()[1], seed, limit, slow)
+    args = (port, vision.getsockname()[1], seed, limit, slow, json.dumps(walls))
     proc = subprocess.Popen(
         [sys.executable, "-c", CHILD, *map(str, args)], cwd=Path(__file__).parents[1],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,

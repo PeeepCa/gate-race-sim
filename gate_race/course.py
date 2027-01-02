@@ -29,12 +29,22 @@ class Gate:
 
 
 @dataclass(frozen=True)
+class Wall:
+    """Solid box; size is (along its yaw, across, height) in m."""
+
+    center: np.ndarray
+    yaw: float
+    size: tuple[float, float, float]
+
+
+@dataclass(frozen=True)
 class Course:
     start: np.ndarray
     start_yaw: float
     gates: tuple[Gate, ...]
     location: str = "meadow"  # what the view draws around it
     images: str = "plain"  # how the camera images look
+    walls: tuple[Wall, ...] = ()
 
 
 def _distance2(p, q, lo, hi):
@@ -61,6 +71,14 @@ def _distance2(p, q, lo, hi):
     return best
 
 
+def _wall_distance2(wall, p, q):
+    """Smallest squared distance from segment pq (lists) to the wall."""
+    (x, y, z), c, s = wall.center.tolist(), cos(wall.yaw), sin(wall.yaw)
+    a, b = [((u - x) * c + (v - y) * s, (v - y) * c - (u - x) * s, w - z) for u, v, w in (p, q)]
+    half = [side / 2 for side in wall.size]
+    return _distance2(a, b, [-side for side in half], half)
+
+
 def _bar(right0, right1, down0, down1):
     return (-DEPTH / 2, right0, down0), (DEPTH / 2, right1, down1)
 
@@ -79,16 +97,19 @@ class Tracker:
     def __init__(self, course):
         self.next_gate = 0
         self._gates = [(g.center.tolist(), cos(g.yaw), sin(g.yaw)) for g in course.gates]
+        self._walls = course.walls
 
     @property
     def finished(self):
         return self.next_gate == len(self._gates)
 
     def update(self, p0, p1):
-        """Return "pass", "gate hit", "ground hit" or None for the step p0 to p1."""
+        """Return "pass", "gate hit", "wall hit", "ground hit" or None for the step p0 to p1."""
         p0, p1 = p0.tolist(), p1.tolist()
         if max(p0[2], p1[2]) >= -DRONE_RADIUS:
             return "ground hit"
+        if any(_wall_distance2(wall, p0, p1) <= DRONE_RADIUS**2 for wall in self._walls):
+            return "wall hit"
         event = None
         for i, (center, c, s) in enumerate(self._gates):
             if _distance2(p0, p1, center, center) > _REACH2:

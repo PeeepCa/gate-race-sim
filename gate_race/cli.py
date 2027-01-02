@@ -35,7 +35,7 @@ def main():
                                      epilog="also: gate-race verify FILE, gate-race table FOLDER, "
                                             "gate-race view FILE")
     parser.add_argument("--version", action="version", version=VERSION)
-    parser.add_argument("--track", help="easy, medium, hard, hall or a track file")
+    parser.add_argument("--track", help="easy, medium, hard, hall, walls or a track file")
     parser.add_argument("--tracks", type=Path, metavar="FOLDER",
                         help="offer the track files of a folder in the menu too")
     parser.add_argument("--seeds", type=int, default=1, metavar="N",
@@ -152,7 +152,8 @@ def _scene(course):
     """What the page needs to build a course."""
     return {"start": [*course.start.tolist(), course.start_yaw],
             "gates": [[*gate.center.tolist(), gate.yaw] for gate in course.gates],
-            "location": course.location}
+            "location": course.location,
+            "walls": [[*wall.center.tolist(), wall.yaw, *wall.size] for wall in course.walls]}
 
 
 def _view(args, tracks, host):

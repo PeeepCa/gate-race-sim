@@ -99,6 +99,7 @@ def make_server(result):
         "start": [*course.start.tolist(), course.start_yaw],
         "gates": [[*gate.center.tolist(), gate.yaw] for gate in course.gates],
         "location": course.location,
+        "walls": [[*wall.center.tolist(), wall.yaw, *wall.size] for wall in course.walls],
         "races": [{name: race[name] for name in ("seed", "reason", "gates", "time")}
                   for race in result["races"]],
     }

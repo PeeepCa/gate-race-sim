@@ -2,20 +2,22 @@ import copy
 import json
 import subprocess
 
+import numpy as np
 import pytest
 from exact_pilot import Pilot
 
 from gate_race import VERSION, track_file
-from gate_race.course import Tracker
+from gate_race.course import Course, Gate, Tracker
 from gate_race.physics import link
 from gate_race.verify import checksum
 
 HUGE_RATE = 100.0
 
 
-def fly(course, seed):
+def fly(course, seed, pilot=None):
     """One race of the test pilot, recorded and ended as the server does it."""
-    drone, tracker, pilot = link(seed, course), Tracker(course), Pilot(course)
+    drone, tracker = link(seed, course), Tracker(course)
+    pilot = pilot or Pilot(course)
     obs = drone.observe()
     commands, reason = [], None
     while not reason:
@@ -24,7 +26,7 @@ def fly(course, seed):
         before = obs.exact.position
         obs = drone.step(command)
         event = tracker.update(before, obs.exact.position)
-        if event in ("gate hit", "ground hit"):
+        if event in ("gate hit", "wall hit", "ground hit"):
             reason = event
         elif tracker.finished:
             reason = "finished"
@@ -199,3 +201,33 @@ def test_no_file(tmp_path):
     for path in tmp_path / "missing.json", tmp_path:
         code, out = run(path)
         assert code == 1 and out.startswith("not valid: ")
+
+
+class Into:
+    """The test pilot through the first `gates` gates, then at a wall."""
+
+    def __init__(self, course, gates, wall):
+        self.gates, self.pilot = gates, Pilot(course)
+        before = course.gates[gates - 1].center if gates else course.start
+        north, east, _ = wall.center - before
+        target = Gate(wall.center, float(np.arctan2(east, north)))
+        self.at_wall = Pilot(Course(course.start, course.start_yaw, (target,)))
+
+    def step(self, obs, next_gate):
+        if next_gate < self.gates:
+            return self.pilot.step(obs, next_gate)
+        return self.at_wall.step(obs, 0)
+
+
+def test_races_into_a_wall(tmp_path):
+    _, course = track_file.load("walls")
+    # Whichever way in the track leaves open: the first that ends at a wall.
+    way = next((gates, wall) for gates in range(len(course.gates)) for wall in course.walls
+               if fly(course, 0, Into(course, gates, wall))["reason"] == "wall hit")
+    races = [fly(course, seed, Into(course, *way)) for seed in range(10)]
+    assert [race["reason"] for race in races] == ["wall hit"] * 10
+    result = {"version": VERSION, "track": "walls", "team": "Test team",
+              "seeds": list(range(10)), "races": races}
+    assert verify(result, tmp_path) == (0, "valid")
+    races[2]["reason"] = "gate hit"
+    refused(result, tmp_path, "seed 2", "reason", "replay")

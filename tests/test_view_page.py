@@ -4,10 +4,13 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
-from test_view import make_result
+from test_view import WALLS, make_result, walls_result
+
+from gate_race.view import make_server
 
 CHROMIUM = os.environ.get("CHROMIUM", "/opt/pw-browsers/chromium")
 ARGS = ["--use-gl=swiftshader", "--enable-unsafe-swiftshader"]
@@ -278,3 +281,173 @@ def test_ultra_draws_no_lines(browser, program):
     floor = [light[y * width + x] for y in range(shading["height"] // 5) for x in range(width // 4)]
     assert min(floor) > 0.95
     clean(page)
+
+
+# ---- Walls. The test finds the page's scene through three.js's own hook for its developer tools. ----
+
+SCENES = """
+window.scenes = [];
+window.__THREE_DEVTOOLS__ = new EventTarget();
+__THREE_DEVTOOLS__.addEventListener('observe', e => e.detail.isScene && scenes.push(e.detail));
+"""
+
+# The meshes of the page's scene in the axes of one wall (along, up, across). An object
+# named 'wall', with what is in it, is a wall; all else is the location, the gates, the drone.
+TOOLS = """
+const scene = scenes[0];
+scene.updateMatrixWorld(true);
+const isWall = part => !!part && (part.name === 'wall' || isWall(part.parent));
+const local = ([n, e, d, yaw]) => (x, y, z) => {
+  const dx = x - e, dz = z + n, s = Math.sin(yaw), c = Math.cos(yaw);
+  return [dx * s - dz * c, y + d, dx * c + dz * s];
+};
+function corners(mesh, instance) {
+  const at = mesh.geometry.attributes.position, m = mesh.matrixWorld.clone();
+  if (mesh.isInstancedMesh) {
+    const own = m.clone();
+    mesh.getMatrixAt(instance, own);
+    m.multiply(own);
+  }
+  const e = m.elements;
+  return Array.from({length: at.count}, (_, i) => {
+    const x = at.getX(i), y = at.getY(i), z = at.getZ(i);
+    return [0, 1, 2].map(k => e[k] * x + e[k + 4] * y + e[k + 8] * z + e[k + 12]);
+  });
+}
+"""
+
+# For each object named 'wall': the corners of the box around its meshes, by each of the walls.
+BOXES = "walls => {" + TOOLS + """
+  const found = [];
+  scene.traverse(part => part.name === 'wall' && found.push(part));
+  return found.map(wall => walls.map(values => {
+    const to = local(values), low = [1e9, 1e9, 1e9], high = [-1e9, -1e9, -1e9];
+    wall.traverseVisible(mesh => {
+      if (mesh.isMesh) for (const p of corners(mesh, 0).map(p => to(...p)))
+        p.forEach((v, k) => { low[k] = Math.min(low[k], v); high[k] = Math.max(high[k], v); });
+    });
+    return [...low, ...high];
+  }));
+}"""
+
+# The numbers of the walls in which something else is, between the heights `bottom` and `top`.
+INSIDE = "([walls, bottom, top]) => {" + TOOLS + """
+  // A triangle is in a box if something of it is left after cutting at all six sides.
+  const cut = (shape, axis, sign, limit) => shape.flatMap((a, i) => {
+    const b = shape[(i + 1) % shape.length], da = sign * a[axis] - limit, db = sign * b[axis] - limit;
+    const cross = da * db < 0 ? [a.map((v, k) => v + (b[k] - v) * da / (da - db))] : [];
+    return da <= 0 ? [a, ...cross] : cross;
+  });
+  const meshes = [];
+  scene.traverseVisible(part => part.isMesh && !isWall(part) && meshes.push(part));
+  const boxes = walls.map(wall => {
+    const [, , d, , along, across, height] = wall, edge = .02;
+    return {to: local(wall), low: [edge - along / 2, Math.max(bottom + d, -height / 2), edge - across / 2],
+            high: [along / 2 - edge, Math.min(top + d, height / 2), across / 2 - edge]};
+  });
+  const found = new Set();
+  for (const mesh of meshes) {
+    const index = mesh.geometry.index, count = index ? index.count : mesh.geometry.attributes.position.count;
+    for (let instance = 0; instance < (mesh.isInstancedMesh ? mesh.count : 1); instance++) {
+      const world = corners(mesh, instance);
+      boxes.forEach(({to, low, high}, number) => {
+        if (found.has(number)) return;
+        const here = world.map(p => to(...p));
+        for (let i = 0; i < count; i += 3) {
+          let shape = [0, 1, 2].map(j => here[index ? index.getX(i + j) : i + j]);
+          if ([0, 1, 2].some(k => shape.every(p => p[k] < low[k]) || shape.every(p => p[k] > high[k]))) continue;
+          for (let k = 0; k < 3; k++) shape = cut(cut(shape, k, 1, high[k]), k, -1, -low[k]);
+          if (shape.length) { found.add(number); break; }
+        }
+      });
+    }
+  }
+  return [...found].sort();
+}"""
+
+# The picture of the same moment with the walls and without them.
+PICTURES = """() => {
+  const picture = () => (viewer.draw(window.clock), document.getElementById('c').toDataURL());
+  const walls = [];
+  scenes[0].traverse(part => part.name === 'wall' && walls.push(part));
+  const with_ = picture();
+  walls.forEach(wall => wall.visible = false);
+  const without = picture();
+  walls.forEach(wall => wall.visible = true);
+  return [with_ !== without, picture() === with_];
+}"""
+
+
+def drawn(page, walls):
+    """The page has one object 'wall' for each wall, of its place, heading and size."""
+    boxes = page.evaluate(BOXES, walls)
+    assert len(boxes) == len(walls), f"{len(boxes)} walls drawn of {len(walls)}"
+    for number, wall in enumerate(walls):
+        half = [wall[4] / 2, wall[6] / 2, wall[5] / 2]
+        expected = pytest.approx([-v for v in half] + half, abs=0.03)
+        assert any(box[number] == expected for box in boxes), f"wall {number} is not drawn"
+
+
+@pytest.fixture(scope="module")
+def walled(tmp_path_factory):
+    result = walls_result(tmp_path_factory.mktemp("walls"))
+    httpd = make_server(result)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield result, f"http://127.0.0.1:{httpd.server_address[1]}/"
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def open_walls(browser, address):
+    page = browser.new_page(viewport={"width": 320, "height": 240}, device_scale_factor=1)
+    page.set_default_timeout(WAIT)
+    page.errors = []
+    page.on("pageerror", lambda error: page.errors.append(str(error)))
+    page.add_init_script("window.noLoop = true;" + SCENES)
+    page.goto(address)
+    expect(page.locator("#list button")).to_have_count(10, timeout=WAIT)
+    page.click("#list button >> nth=0")
+    expect(page.locator("#bar")).to_be_visible(timeout=WAIT)
+    return page
+
+
+def test_walls_are_drawn_everywhere(browser, walled):
+    page = open_walls(browser, walled[1])
+    draw(page)
+    for quality in "low", "medium", "high", "ultra":
+        expect(page.locator("#quality")).to_have_text(f"Quality: {quality}")
+        for name in "hall", "night", "blocks", "meadow":
+            page.keyboard.press("l")
+            draw(page)
+            drawn(page, WALLS)
+            assert page.evaluate(PICTURES) == [True, True], (quality, name)
+        page.keyboard.press("g")
+    assert page.errors == []
+
+
+@pytest.mark.parametrize("location, bottom, top", [
+    # What stands on the ground: trunks and masts, in a band below the leaves.
+    ("meadow", 0.4, 1.0), ("night", 0.4, 1.0),
+    # Blocks also float.
+    ("blocks", 0.4, 100),
+])
+def test_nothing_stands_in_a_wall(browser, walled, location, bottom, top):
+    page = open_walls(browser, walled[1])
+    for quality in "low", "medium":
+        while page.evaluate("viewer.location") != location:
+            page.keyboard.press("l")
+        draw(page)
+        assert page.evaluate(INSIDE, [WALLS, bottom, top]) == [], quality
+        page.keyboard.press("g")
+    assert page.errors == []
+
+
+def test_a_wall_hit_is_shown(browser, walled):
+    result, address = walled
+    race = result["races"][0]
+    assert race["reason"] == "wall hit"
+    page = open_walls(browser, address)
+    page.click("#play")
+    to_the_end(page, race)
+    expect(page.locator("#done")).to_have_text(f"Wall hit after {race['time']:.2f} s")
+    assert page.errors == []
