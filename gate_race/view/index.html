@@ -701,7 +701,7 @@ const colored = (at, tones, index = null) => {
 };
 const SIDES = [[0, 1, 2, .5], [0, 2, 1, .75], [1, 2, 0, 1]];  // across, up, out of the face, brightness
 
-function blocks(near, course, start, seed) {
+function blocks(near, course, start, seed, walls) {
   const random = () => (seed = (seed * 16807 + 7) % 2147483647) / 2147483647, grey = value => new T.Color(value, value, value).convertSRGBToLinear().r;
   const all = new T.Group(), around = new T.Box3().setFromPoints(near), middle = around.getCenter(new T.Vector3());
   const span = around.getSize(new T.Vector3()), wide = Math.max(span.x, span.z) + 400;
@@ -721,6 +721,7 @@ function blocks(near, course, start, seed) {
     spot.set(base.x + Math.cos(angle) * away, Math.max(size.y / 2, base.y + (random() - .45) * (12 + away * .8)), base.z + Math.sin(angle) * away);
     solid.setFromCenterAndSize(spot, size);
     if (near.some(p => solid.distanceToPoint(p) < 5)) continue;  // free air around the course
+    if (walls.some(other => other.intersectsBox(solid))) continue;
     const shade = .03 + random() * .11, line = .2 + random() * .28, half = size.clone().multiplyScalar(.5).toArray(), center = spot.toArray();
     for (const [u, v, w, bright] of SIDES) for (const side of [1, -1]) {
       const face = (a, b, out = 1) => [[-a, -b], [a, -b], [a, b], [-a, b]].map(([x, y]) => {
@@ -887,11 +888,36 @@ function lampRoom(dim) {
   return alone;
 }
 
+// The solid walls of the track: [n, e, d, yaw, along, across, height]. A light slab with marked edges.
+const slab = material('#b4babd'), trim = material('#e0ab18', {emissive: '#e0ab18'});
+function wall([n, e, d, yaw, along, across, height]) {
+  const size = [across, height, along], edges = [];
+  for (const axis of [0, 1, 2]) for (const u of [-1, 1]) for (const v of [-1, 1]) {
+    const at = [0, 0, 0], sides = [.06, .06, .06];
+    [0, 1, 2].filter(k => k !== axis).forEach((k, i) => at[k] = [u, v][i] * (size[k] / 2 - .02));  // 1 cm proud
+    sides[axis] = size[axis] + .02;
+    edges.push([...at, ...sides]);
+  }
+  const solid = new T.Mesh(new T.BoxGeometry(...size), slab);
+  solid.name = 'wall';
+  solid.position.copy(point(n, e, d));
+  solid.rotation.y = -yaw;
+  solid.castShadow = solid.receiveShadow = true;
+  solid.add(boxes(trim, edges));
+  return solid;
+}
+// Would a thing of the location, `half` to each side of x and z and up to `high`, stand in a wall?
+const walled = (walls, x, z, half, high) => {
+  const thing = new T.Box3(new T.Vector3(x - half, 0, z - half), new T.Vector3(x + half, high, z + half));
+  return walls.some(other => other.intersectsBox(thing));
+};
+
 // Masts with floodlights around the course, for the night
-function masts(points) {
+function masts(points, walls) {
   const all = new T.Group(), around = new T.Box3().setFromPoints(points).expandByScalar(9);
   const {min, max} = around, poles = [], heads = [], glass = [];
   for (const x of [min.x, max.x]) for (const z of [min.z, (min.z + max.z) / 2, max.z]) {
+    if (walled(walls, x, z, .7, 11.5)) continue;
     const yaw = Math.atan2((min.x + max.x) / 2 - x, (min.z + max.z) / 2 - z);
     poles.push([x, 5.5, z, .16, 11, .16]);
     for (const side of [-.62, 0, .62]) for (const y of [10.6, 11.2]) {
@@ -985,6 +1011,8 @@ function meadow(level) {
   rail.color.set(level.meadow ? '#12a9cf' : '#28dcfa');
   next.emissiveIntensity = level.meadow ? .12 : dark ? .9 : .35;
   night.value = dark ? 1 : 0;
+  slab.color.set(boxed ? '#5d6468' : '#b4babd');
+  trim.emissiveIntensity = boxed ? 1 : dark ? .6 : .15;
   const far = boxed ? VOID : dark ? DARK : level.meadow ? HAZE : sky;
   scene.background = level.meadow && !indoors && !boxed ? null : far;
   scene.fog = indoors ? null : boxed ? new T.Fog(VOID, 30, 150) : dark ? new T.Fog(DARK, 25, 170) : level.meadow ? new T.Fog(HAZE, 45, 420) : new T.Fog(sky, 60, 240);
@@ -1024,9 +1052,9 @@ const past = material('#2f7f9e');
 let world, gates = [], trail, built;
 
 // gates: [n, e, d, yaw]; path: points the drone flies over, at least the start
-function build(course, path, seed) {
+function build(course, path, seed, walls) {
   if (world) clear(world);
-  built = [course, path, seed];
+  built = [course, path, seed, walls];
   world = new T.Group();
   scene.add(world);
   gates = course.map(([n, e, d, yaw], number) => {
@@ -1057,13 +1085,19 @@ function build(course, path, seed) {
     const steps = Math.ceil(corners[i].distanceTo(to));
     for (let j = 0; j <= steps; j++) line.push(new T.Vector3().lerpVectors(corners[i], to, j / steps));
   });
-  if (location === 'hall') world.add(hall([...path, ...line], seed + 1));
-  else if (location === 'blocks') world.add(blocks([...path, ...line], course, path[0], seed + 1));
+  const taken = walls.map(values => {  // the room that each wall takes
+    const solid = wall(values);
+    world.add(solid);
+    return new T.Box3().setFromObject(solid);
+  });
+  // The hall is large enough for the walls too.
+  if (location === 'hall') world.add(hall([...path, ...line, ...taken.flatMap(room => [room.min, room.max])], seed + 1));
+  else if (location === 'blocks') world.add(blocks([...path, ...line], course, path[0], seed + 1, taken));
   else {
-    plant([...path, ...line], path.length, seed);
+    plant([...path, ...line], path.length, seed, taken);
     if (level.meadow) world.add(ground([...path, ...line]));
   }
-  if (location === 'night') world.add(masts([...path, ...line]));
+  if (location === 'night') world.add(masts([...path, ...line], taken));
   trail = new T.Line(new T.BufferGeometry().setFromPoints(path),
                      new T.LineBasicMaterial({color: '#e8432e', transparent: true, opacity: .85}));
   trail.frustumCulled = false;
@@ -1071,15 +1105,16 @@ function build(course, path, seed) {
 }
 
 // Trees around the course, none near a gate or the flight; the same for the same seed.
-function plant(near, pathPoints, seed) {
+function plant(near, pathPoints, seed, walls) {
   const random = () => (seed = (seed * 16807 + 7) % 2147483647) / 2147483647;
-  const spots = [];
+  let spots = [];
   for (let i = 0; i < 4000 && spots.length < 260; i++) {
     const base = near[Math.floor(random() * near.length)], angle = random() * 6.283, away = 10 + random() * 70;
     const spot = new T.Vector3(base.x + Math.cos(angle) * away, 0, base.z + Math.sin(angle) * away);
     const clear = near.every((other, j) => j % 6 && j < pathPoints || Math.hypot(other.x - spot.x, other.z - spot.z) > 9);
     if (clear) spots.push([spot, .8 + random() * 1.1]);
   }
+  spots = spots.filter(([p, s]) => !walled(walls, p.x, p.z, 3 * s, 7 * s));  // after all draws: the others stay
   if (level.meadow) return forest(spots, random);
   const crowns = new T.InstancedMesh(new T.IcosahedronGeometry(1.7, 1), material('#fff', {flatShading: true}), spots.length * 2);
   const trunks = new T.InstancedMesh(new T.CylinderGeometry(.16, .24, 2.4, 7), material('#7a5a3f'), spots.length);
@@ -1440,6 +1475,7 @@ const KEY = '__KEY__';
 const LIVE = __LIVE__;  // a running race, not a stored one
 let events;
 const ENDS = {'finished': 'Finished in', 'gate hit': 'Gate hit after', 'ground hit': 'Ground hit after',
+              'wall hit': 'Wall hit after',
               'time limit': 'Time limit after'};
 let result, race, time = 0, on = false, loading = false;
 
@@ -1456,7 +1492,7 @@ const turned = yaw => new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0)
 function park() {
   const [n, e, d, yaw] = result.start;
   race = null;
-  build(result.gates, [point(n, e, d)], 1);
+  build(result.gates, [point(n, e, d)], 1, result.walls);
   show({position: point(n, e, d), quaternion: turned(yaw), time: 0, speed: 0, passed: 0, trail: 0}, 0);
 }
 
@@ -1470,7 +1506,7 @@ async function open(seed) {
     race = {...flight,
             points: flight.path.map(row => point(row[1], row[2], row[3])),
             turns: flight.path.map(row => new T.Quaternion(row[6], -row[7], -row[5], row[4]).normalize())};
-    build(result.gates, race.points, seed);
+    build(result.gates, race.points, seed, result.walls);
     $('menu').hidden = true;
     $('bar').hidden = $('hud').hidden = false;
     reset();
@@ -1656,7 +1692,7 @@ function watch() {
   function prepare(course, seed) {
     const [n, e, d, yaw] = course.start;
     const at = point(n, e, d);
-    build(course.gates, [at], seed + 1);
+    build(course.gates, [at], seed + 1, course.walls);
     trail.geometry = new T.BufferGeometry();
     trail.geometry.setAttribute('position', new T.BufferAttribute(new Float32Array(ROWS * 3), 3));
     trail.geometry.attributes.position.setXYZ(0, at.x, at.y, at.z);

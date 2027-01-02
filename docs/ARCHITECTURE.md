@@ -2,7 +2,7 @@
 
 ## Directory layout
 ```
-gate_race/course.py    gates, pass and hit checks
+gate_race/course.py    gates, walls, pass and hit checks
 gate_race/types.py     shared types
 gate_race/tracks/      our tracks (JSON); track_file.py reads them
 gate_race/physics.py   RotorPy drone; sensors.py errors

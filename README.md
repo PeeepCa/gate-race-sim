@@ -1,6 +1,6 @@
 # gate-race-sim
 
-A simulator for drones that race through gates by themselves. Your program gets camera images and motion data over the network (MAVLink 2 and JPEG over UDP) and sends back thrust and body rates. The drone flies with numbers [measured on real racing drones](docs/PHYSICS.md). You watch the flight in 3D in your browser, in four qualities and four locations: a meadow, an indoor hall, the night and a dark world of blocks. You can train on four tracks of different difficulty or on your own, race after race, and send your result to a public table.
+A simulator for drones that race through gates by themselves. Your program gets camera images and motion data over the network (MAVLink 2 and JPEG over UDP) and sends back thrust and body rates. The drone flies with numbers [measured on real racing drones](docs/PHYSICS.md). You watch the flight in 3D in your browser, in four qualities and four locations: a meadow, an indoor hall, the night and a dark world of blocks. You can train on five tracks of different difficulty, one of them with solid walls, or on your own, race after race, and send your result to a public table.
 
 ![The view: the drone before a gate on the meadow](docs/view.jpg)
 
@@ -56,7 +56,7 @@ The two failed races: on `hard` it hit a gate after 2 of 12 gates, in the hall t
 - Tried by hand on Linux x86-64; on a MacBook Pro M2 only the view.
 - macOS and Windows: checked automatically on GitHub: installation, a stored result and one race.
 - High quality of the view is smooth on a MacBook Pro M2. A first version of ultra ran there at about 30 pictures a second; it has been made faster since, but not measured there again.
-- The hall's walls and the masts are only drawn. The drone cannot hit them.
+- The hall's walls and the masts are only drawn. The drone cannot hit them. It can hit the solid walls of a track.
 - The example program flies only the one-gate practice track.
 - The pilot's camera images are simple: gates before a patterned background.
 - One drone in a race; you cannot fly by hand.
