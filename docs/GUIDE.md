@@ -374,7 +374,7 @@ A wall in `walls` is a box:
 "walls": [{"center": [4.8, -2.5, -1.75], "yaw": 0.0, "size": [3.0, 0.3, 3.5]}]
 ```
 
-`center` is its middle [north, east, down] in m, `yaw` its heading in rad, and `size` is [length along the heading, width across it, height], each from 0.05 to 50 m. A wall must not touch a gate or the drone at the start.
+`center` is its middle [north, east, down] in m, `yaw` its heading in rad, and `size` is [length along the heading, width across it, height], each from 0.05 to 50 m. A wall must not touch a gate or the drone at the start. Walls should not cross each other, because the images then show one of them wholly in front; and many walls slow the drawing, so images may be skipped.
 
 A bad file is refused with one line that names the fault.
 
