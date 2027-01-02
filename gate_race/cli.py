@@ -152,7 +152,8 @@ def _scene(course):
     """What the page needs to build a course."""
     return {"start": [*course.start.tolist(), course.start_yaw],
             "gates": [[*gate.center.tolist(), gate.yaw] for gate in course.gates],
-            "location": course.location}
+            "location": course.location,
+            "walls": [[*wall.center.tolist(), wall.yaw, *wall.size] for wall in course.walls]}
 
 
 def _view(args, tracks, host):

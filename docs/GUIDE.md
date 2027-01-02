@@ -67,7 +67,7 @@ gate-race --track examples/practice.json --no-view
 
 | option | default | meaning |
 | --- | --- | --- |
-| `--track T` | none | `easy`, `medium`, `hard`, `hall` or the path of a track file; needed with `--no-view` |
+| `--track T` | none | `easy`, `medium`, `hard`, `hall`, `walls` or the path of a track file; needed with `--no-view` |
 | `--tracks FOLDER` | none | put every track file (`*.json`) of this folder into the menu |
 | `--seeds N` | 1 | fly seeds 0 to N-1, one race each |
 | `--team NAME` | none | 1 to 40 letters, digits, spaces, dots, hyphens or underscores; only together with `--out` |
@@ -86,7 +86,7 @@ Each race prints one line: the end, gates passed, time, and how late the simulat
 
 1. The simulator prepares the race. This takes some seconds. Then it sends telemetry and images. The drone stands still at the start, level, with its nose at the start yaw.
 2. **Your first valid command starts the race** and its clock. You can stand and listen as long as you like before it.
-3. The race ends with one of: `finished` (all gates passed), `gate hit`, `ground hit`, `time limit` (120 s after the first command).
+3. The race ends with one of: `finished` (all gates passed), `gate hit`, `wall hit`, `ground hit`, `time limit` (120 s after the first command).
 4. The simulator then sends nothing for at least 3 s. **Treat more than 1 s of silence as the end of the race.** Reset your program's state.
 5. The next race (next seed) starts to send. It comes from a new UDP port, and its time and image numbers start again from zero. So answer to the address of the newest packet.
 
@@ -268,9 +268,9 @@ v = 320 * y / z + 180
 
 **Skipped images.** On a slow computer the simulator skips images, so that the physics stays on time. When 3 images are not yet finished, the next one is not drawn. `frame_id` has no hole for a skipped image; you see it as a longer step in `sim_time_ns`. There is no limit on how many can be skipped. If more than 10% are skipped, the race prints a warning and the result file stores the share. The check still accepts the result. Do not expect an image every 33 ms.
 
-**What the images show.** Square gate frames in front of a patterned background (squares or a mosaic) that stays fixed in the world. The seed chooses the background and one of five gate colours (with a small random change). All gates of the track are drawn; the next gate is not marked. There is no ground, shadow or drone body. To each image the simulator adds brightness changes (factor 0.4 to 1.4), noise, JPEG artefacts and, in about half of the images, a short line blur (up to 7 pixels).
+**What the images show.** Square gate frames in front of a patterned background (squares or a mosaic) that stays fixed in the world. The seed chooses the background and one of five gate colours (with a small random change). All gates of the track are drawn; the next gate is not marked. The walls of a track are grey boxes with outlined faces; they cover what is behind them. There is no ground, shadow or drone body. To each image the simulator adds brightness changes (factor 0.4 to 1.4), noise, JPEG artefacts and, in about half of the images, a short line blur (up to 7 pixels).
 
-A track file with `"images": "blocks"` gets another look: dark outlined blocks as background, red gates, and a see-through blue line, 1.4 m wide, from gate to gate through the lower part of each opening. The line shows the way where the gates alone do not, for example when a gate must be flown from its far side. Our four tracks do not use it.
+A track file with `"images": "blocks"` gets another look: dark outlined blocks as background, red gates, and a see-through blue line, 1.4 m wide, from gate to gate through the lower part of each opening. The line shows the way where the gates alone do not, for example when a gate must be flown from its far side. Our own tracks do not use it.
 
 **One second without gates.** In each race there is one period of 1.0 s in which **no gate is in the images**. It starts between 3 and 20 s after your first command. The seed sets the time. Your program must survive it. The gates are still there and you can still hit them.
 
@@ -318,6 +318,7 @@ The gyro errors are in `HIGHRES_IMU` and in the rates of `ATTITUDE`. Telemetry h
 | drone radius | 0.215 m |
 
 - **Gate hit:** the drone's centre comes within 0.215 m of the frame of **any** gate. So the centre has about 0.53 m of free room to each side of the middle of the opening.
+- **Wall hit:** the drone's centre comes within 0.215 m of a solid wall of the track.
 - **Ground hit:** the drone's centre comes within 0.215 m of the ground.
 - **Passing:** the centre crosses the plane of the **next** gate, inside the opening, in the direction of the gate's yaw.
 - Flying through a gate out of order, or backwards, does not count and is not punished. If you miss the next gate, you can turn back.
@@ -331,8 +332,11 @@ The gyro errors are in `HIGHRES_IMU` and in the rates of `ATTITUDE`. Telemetry h
 | `medium` | 10 | up to 60° | 3.6 m |
 | `hard` | 12 | up to 90° | 4.8 m |
 | `hall` | 10 | up to 70° | 3.6 m |
+| `walls` | 8 | up to 50° | 2.8 m |
 
 `hall` is a small indoor course: about 27 x 22 m, the gates about 8 m apart, almost always one turn after the other.
+
+`walls` has six solid walls beside the course. Touching one ends the race.
 
 The files are public, in [gate_race/tracks](../gate_race/tracks).
 
@@ -358,10 +362,21 @@ A track is a JSON file:
 | `gates` | at least one, in flying order |
 | `center` | middle of the opening [north, east, down] in m |
 | `yaw` | the direction in which the gate is flown through, rad |
+| `walls` | may be left out: a list of at most 100 solid boxes, each with `center`, `yaw` and `size` |
 | `location` | may be left out: where the view shows the track, `meadow`, `hall`, `night` or `blocks` |
 | `images` | may be left out: how your program's images look, `plain` or `blocks` ([section 8](#8-images)) |
 
-All numbers must be finite. The lower edge of a gate must not be below the ground (centre at least 1.35 m high). Two gate centres must be at least 4 m apart; only a gate straight above another one may be nearer, 2.7 m. A bad file is refused with one line that names the fault.
+All numbers must be finite. The lower edge of a gate must not be below the ground (centre at least 1.35 m high). Two gate centres must be at least 4 m apart; only a gate straight above another one may be nearer, 2.7 m.
+
+A wall in `walls` is a box:
+
+```json
+"walls": [{"center": [4.8, -2.5, -1.75], "yaw": 0.0, "size": [3.0, 0.3, 3.5]}]
+```
+
+`center` is its middle [north, east, down] in m, `yaw` its heading in rad, and `size` is [length along the heading, width across it, height], each from 0.05 to 50 m. A wall must not touch a gate or the drone at the start. Walls should not cross each other, because the images then show one of them wholly in front; and many walls slow the drawing, so images may be skipped.
+
+A bad file is refused with one line that names the fault.
 
 ```
 gate-race --track mine.json
@@ -387,7 +402,7 @@ It shows the drone, the gates, the time, the gates passed and the speed. There a
 | high | more grass, finer leaves and shadows, full resolution, reflections on the floor of the hall | a good graphics chip |
 | ultra | as high at 1.5 times the page's resolution, with darker corners, glowing lights and motion blur, as from a film camera | a strong graphics chip |
 
-**Location.** The surroundings: `meadow`, `hall` (indoors), `night` (floodlights and glowing gates) or `blocks` (a nearly black world of outlined grey blocks, red gates with white marks and a see-through blue line through them). Each track opens in its own location: `hall` in the hall, your own in the `location` of its file, the others on the meadow. Every track can be watched in every location. The surroundings are only drawn: the drone cannot hit a wall or a mast, and the images for your program stay the same (only the field `images` of a track file changes those).
+**Location.** The surroundings: `meadow`, `hall` (indoors), `night` (floodlights and glowing gates) or `blocks` (a nearly black world of outlined grey blocks, red gates with white marks and a see-through blue line through them). Each track opens in its own location: `hall` in the hall, your own in the `location` of its file, the others on the meadow. Every track can be watched in every location. The surroundings are only drawn: the drone cannot hit the hall or a mast, and the images for your program stay the same (only the field `images` of a track file changes those). The solid walls of a track (field `walls`) are shown in every location and quality; those the drone can hit.
 
 If you did not choose, and a race runs below 25 pictures a second for 4 s, the view changes to low by itself. The quality changes nothing in the race or in the images that your program gets. But a computer that is too busy can make the simulator late: then take a lower quality or `--no-view`.
 
@@ -397,7 +412,7 @@ If you did not choose, and a race runs below 25 pictures a second for 4 s, the v
 
 | button | key | effect |
 | --- | --- | --- |
-| choose a track (menu) | 1 to 9 | the first nine of the list: our four, then your own from `--track` and `--tracks` |
+| choose a track (menu) | 1 to 9 | the first nine of the list: our five, then your own from `--track` and `--tracks` |
 | Start (menu) | Enter | start the race or the series |
 | Restart | R | without `--out`: fly this race again. With `--out`: begin again at race 1. After a series: fly all again |
 | Camera | C | change the camera |
@@ -412,7 +427,7 @@ After a series the result is written at once, and the page stays open until you 
 
 ## 15. Results
 
-A ranked result is **10 races, seeds 0 to 9, on `easy`, `medium`, `hard` or `hall`**.
+A ranked result is **10 races, seeds 0 to 9, on `easy`, `medium`, `hard`, `hall` or `walls`**.
 
 ```
 gate-race --track easy --seeds 10 --team myteam --out myteam-easy.json
@@ -428,7 +443,7 @@ The result file is JSON: simulator version, track, team, seeds, and for each rac
 - the end, gates or time of a race differ from the replay;
 - the checksum does not match the commands;
 - the simulator version is not the same as yours;
-- it does not have seeds 0 to 9, or the track is not one of the four;
+- it does not have seeds 0 to 9, or the track is not one of the five;
 - the simulator ran more than **0.1 s late** in any race (close other programs and try again);
 - the file has a wrong form or is larger than 20 MB.
 

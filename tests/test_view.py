@@ -150,3 +150,35 @@ def test_wheel_holds_the_page(tmp_path):
     names = zipfile.ZipFile(next(tmp_path.glob("*.whl"))).namelist()
     for name in "index.html", "three.module.min.js", "LICENSE.three":
         assert f"gate_race/view/{name}" in names
+
+
+# A wall under the start, so that a falling drone hits it, two by the first gate, two where
+# masts stand at night and two large ones where trees and blocks stand. [n, e, d, yaw, size]
+WALLS = [[0, 0, -0.5, 0.0, 1, 1, 1], [6, 3, -1.75, 0.6, 3, 0.3, 3.5],
+         [8, 9, -1.5, 0.0, 1, 0.4, 3], [-9, -9, -1.5, 0.0, 1, 0.4, 3],
+         [8, 45, -6, 0.0, 50, 40, 12], [8, -45, -6, 0.0, 50, 40, 12]]
+
+
+def walls_result(folder):
+    """A track file with walls, and a result on it: every drone falls into the first wall."""
+    path = folder / "boxed.json"
+    path.write_text(json.dumps({
+        "name": "boxed", "start": [0, 0, -1.8], "start_yaw": 0,
+        "gates": [{"center": [n, 0, -2], "yaw": 0} for n in (8, 16)],
+        "walls": [{"center": wall[:3], "yaw": wall[3], "size": wall[4:]} for wall in WALLS]}))
+    _, course = track_file.load(str(path))
+    races = [{"seed": seed, **replay(course, seed, FALL), "late": 0.0, "skipped": 0.0,
+              "commands": FALL, "sha256": checksum(FALL)} for seed in range(10)]
+    return {"version": VERSION, "track": str(path), "team": "Test team",
+            "seeds": list(range(10)), "races": races}
+
+
+def test_result_has_the_walls(tmp_path):
+    httpd = make_server(walls_result(tmp_path))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        data = json.loads(ask(httpd, "/result")[1])
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert data["walls"] == WALLS
